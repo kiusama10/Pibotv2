@@ -19,7 +19,34 @@ from src.database.database import (
 )
 
 _HASH_CACHE: dict[str, tuple[int, int, str]] = {}
+# Respaldo en memoria: evita volver a subir archivos si PostgreSQL falla
+# temporalmente durante la ejecución actual del bot.
+_FILE_ID_CACHE: dict[tuple[str, str], str] = {}
 _ASSET_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+def _get_cached_file_id(cache_key: str, media_type: str):
+    memory_key = (cache_key, media_type)
+    file_id = _FILE_ID_CACHE.get(memory_key)
+    if file_id:
+        return file_id
+    file_id = get_telegram_media_file_id(cache_key, media_type)
+    if file_id:
+        _FILE_ID_CACHE[memory_key] = file_id
+    return file_id
+
+
+def _remember_file_id(cache_key: str, media_type: str, file_id: str):
+    if not file_id:
+        return
+    _FILE_ID_CACHE[(cache_key, media_type)] = file_id
+    # La memoria ya protege esta ejecución aunque el guardado en PostgreSQL falle.
+    save_telegram_media_file_id(cache_key, media_type, file_id)
+
+
+def _forget_file_id(cache_key: str, media_type: str):
+    _FILE_ID_CACHE.pop((cache_key, media_type), None)
+    delete_telegram_media_file_id(cache_key)
 
 
 def _asset_cache_key(path: str, media_type: str) -> str:
@@ -100,7 +127,7 @@ async def send_local_media(
 
         uploaded_file_id = _message_file_id(sent, media_type)
         if uploaded_file_id:
-            save_telegram_media_file_id(cache_key, media_type, uploaded_file_id)
+            _remember_file_id(cache_key, media_type, uploaded_file_id)
         return sent
 
 
