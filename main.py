@@ -925,8 +925,13 @@ def main() -> None:
     # the retired Android bridge API is intentionally not started.
     print("🤖 PiBot listo. SAO-CB Telegram Reborn activo; iniciando guardia de instancia...")
     import threading, time
-    while not acquire_single_poller_lock():
-        print("[INSTANCE] Otra instancia de PiBot ya posee el polling. Esta copia queda en espera segura.")
+    while True:
+        try:
+            if acquire_single_poller_lock():
+                break
+            print("[INSTANCE] Otra instancia de PiBot ya posee el polling. Esta copia queda en espera segura.")
+        except Exception as e:
+            print(f"[INSTANCE] No se pudo comprobar el bloqueo de polling: {type(e).__name__}: {e}. Se reintentará.")
         time.sleep(15)
     print("[INSTANCE] Lock adquirido: esta es la única instancia autorizada para getUpdates.")
     app.add_handler(MessageHandler((filters.TEXT | filters.ANIMATION) & ~filters.COMMAND, victory_input), group=11)
