@@ -56,7 +56,7 @@ def _commands_text():
     return (
         commands_intro() +
         "\n\n⚔️ *SAO-CB Telegram Reborn*\n/sao · /saocb · /aincrad\n"
-        "\n🎮 *Juegos y casino*\n/jugar · /robar · /caza · /suerte · /baloncesto · /batallanaval · /rankingnaval · /palabraprueba · /palabraon · /palabraoff · /apostar · /aceptar · /cancelar · /dardos · /cancelardardos · /boliche · /cancelarboliche · /aliados · /cancelaraliados · /tortugas · /tortuga · /rankingtortugas · /blackjack · /cancelarblackjack · /triple · /cancelartriple · /asesino · /dibujar · /matardibujo\n"
+        "\n🎮 *Juegos y casino*\n/jugar · /robar · /caza · /suerte · /baloncesto · /batallanaval · /rankingnaval · /palabraprueba · /palabraon · /palabraoff · /apostar · /aceptar · /cancelar · /dardos · /cancelardardos · /boliche · /cancelarboliche · /aliados · /cancelaraliados · /tortugas · /tortuga · /rankingtortugas · /blackjack · /cancelarblackjack · /triple · /cancelartriple · /asesino\n"
         "\n⚡ *Pokémon · Gen 1*\n/pokemon · /pokedex · /equipo · /entrenador · /pokeobjetos · /nombrarpokemon · /fotopokemon · /presumirpokemon · /batallapokemon · /intercambiopokemon · /cancelarintercambiopokemon · /shinys · /rankingpokemon · /cajapokemon · /torneopokemon · /liberarpokemon · /caramelospokemon\n🧪 Kiu/pruebas: /pokemonsalvaje · /poketest\n"
         "\n⚔️ *Combates*\n/lucha · /aceptarlucha · /ataque\n"
         "\n💰 *Economía*\n/pipesos · /tienda · /inventario · /usar · /dar · /ver · /bankiu · /pagarbanco\n"
