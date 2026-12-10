@@ -25,6 +25,7 @@ from handlers.general import get_receptor
 from handlers.tienda import mostrar_item
 import os
 import random
+from src.utils.telegram_media_cache import send_local_media, edit_message_with_local_media
 
 def obtener_gif_aleatorio(nombre_producto):
     nombre_carpeta = nombre_producto.lower()
@@ -142,32 +143,22 @@ async def inventario(update: Update, context: ContextTypes.DEFAULT_TYPE, page: i
 
     # --- si NO viene de callback (primer mensaje) ---
     if not message:
-        await context.bot.send_photo(
-            chat_id=chat_id,
-            photo=open(ruta_imagen, "rb"),
-            caption=caption,
-            parse_mode="Markdown",
-            reply_markup=botones
+        await send_local_media(
+            context.bot, chat_id, ruta_imagen, "photo",
+            caption=caption, parse_mode="Markdown", reply_markup=botones
         )
         return
 
     # --- si VIENE del callback (next/prev) ---
     try:
-        await message.edit_media(
-            media=InputMediaPhoto(
-                media=open(ruta_imagen, "rb"),
-                caption=caption,
-                parse_mode="Markdown"
-            ),
-            reply_markup=botones
+        await edit_message_with_local_media(
+            message, ruta_imagen, "photo",
+            caption=caption, parse_mode="Markdown", reply_markup=botones
         )
     except Exception:
-        await context.bot.send_photo(
-            chat_id=chat_id,
-            photo=open(ruta_imagen, "rb"),
-            caption=caption,
-            parse_mode="Markdown",
-            reply_markup=botones
+        await send_local_media(
+            context.bot, chat_id, ruta_imagen, "photo",
+            caption=caption, parse_mode="Markdown", reply_markup=botones
         )
 
 async def inventario_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -316,8 +307,10 @@ async def usar(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if gif_tipo=="telegram":
             await context.bot.send_animation(chat_id=update.effective_chat.id,message_thread_id=update.message.message_thread_id,animation=gif_path,caption=caption_final)
         else:
-            with open(gif_path, "rb") as animation:
-                await context.bot.send_animation(chat_id=update.effective_chat.id,message_thread_id=update.message.message_thread_id,animation=animation,caption=caption_final)
+            await send_local_media(
+                context.bot, update.effective_chat.id, gif_path, "animation",
+                message_thread_id=update.message.message_thread_id, caption=caption_final
+            )
     except Exception as exc:
         devolver_item_usuario(user.id, item_id)
         print(f"[INVENTARIO] No pude enviar el efecto; item devuelto: {exc}")
