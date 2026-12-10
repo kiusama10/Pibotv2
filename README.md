@@ -1,14 +1,25 @@
-# SAO-CB Reborn Android
+# PiBot
 
-Cliente Android del SAO-CB que vive en PiBot/PostgreSQL.
+PiBot es un bot de Telegram desarrollado para administrar y dar vida a comunidades. Reúne herramientas de gestión, dinámicas, economía virtual y entretenimiento en un solo lugar.
 
-- URL por defecto: `https://pibotv2-1.onrender.com/saocb-app`
-- No contiene una segunda base de datos ni una segunda economía.
-- La sesión se vincula con `/saoapp CODIGO` en Telegram.
-- Memory Diamonds = PiPesos 1:1.
+## ¿Qué puedes hacer con PiBot?
 
-## Android Studio
-Abre esta carpeta como proyecto y ejecuta **Build > Build APK(s)**.
+- **Administración del grupo:** herramientas para apoyar la gestión de la comunidad y mantener sus reglas.
+- **Reglas del chat:** consulta las reglas con `/rules` y permite que administradores o usuarios autorizados las configuren con `/st rules`.
+- **Presentaciones y comunidad:** funciones para organizar la participación de los miembros.
+- **Economía virtual:** sistema de PiPesos, banco, préstamos y movimientos dentro del grupo.
+- **Subastas y dinámicas:** herramientas para organizar actividades y administrar sus recompensas.
+- **Tienda e inventario:** gestión de artículos y contenido multimedia.
+- **Juegos y entretenimiento:** módulos interactivos para los miembros.
 
-## Cambiar servidor
-Compila con `-PSAOCB_BASE_URL=https://tu-servidor/saocb-app` o cambia el valor por defecto en `app/build.gradle`.
+## Tecnología
+
+PiBot está desarrollado en Python y utiliza Telegram Bot API. Su persistencia se gestiona mediante PostgreSQL.
+
+## Despliegue
+
+El proyecto está preparado para ejecutarse como servicio en Render y utilizar PostgreSQL como base de datos.
+
+---
+
+PiBot es un proyecto en evolución. Sus funciones se mantienen y amplían conforme crece la comunidad.
