@@ -17,9 +17,6 @@ def getaddrinfo_ipv4(*args, **kwargs):
     return [x for x in orig_getaddrinfo(*args, **kwargs) if x[0] == socket.AF_INET]
 socket.getaddrinfo = getaddrinfo_ipv4
 
-import saocb_surgical
-import saocb_internal_server
-from drawing_web import run_server
 
 import json
 import os
@@ -70,7 +67,6 @@ from handlers.assassin_game import asesino, reiniciarasesino, cancelarasesino, t
 from handlers.help_center import pipesos, instrucciones, canales, help_callback, channel_callback
 from handlers.bounty import caza
 from handlers.vinculos import vinculo, cancelarvinculo, separarse, vinculo_callback, ensure_vinculo_tables
-from handlers.drawing_game import dibujar, matar_dibujo, drawing_callback, drawing_guess, ensure_drawing_tables, drawing_maintenance_job
 from handlers.presentation_watchdog import silent_new_member_watch, detect_presentation_message, presentation_watchdog_job, ensure_presentation_tables, presentaciones_command
 from handlers.music_fee import paid_music_post, ensure_music_tables, activarmusica, desactivarmusica
 from handlers.shop_admin import agregargif, cancelaragregargif, gif_admin_text_input
@@ -79,7 +75,6 @@ from handlers.pipeso_extras import cajas, pociones, nivel, tipografias, gifvicto
 # Handler imports - User onboarding
 from handlers.welcoming import nuevo_usuario, mensaje_de_presentaciones
 from handlers.emoji_party_games import dardos, boliche, aliados, cancelar_emoji_juego, emoji_game_callback
-from handlers.dante import ensure_dante_tables, dante_observer, dante_command, dante_callback
 from handlers.everyone import todos, member_state_observer
 from handlers.community_activities import ensure_community_tables, daily_question_job, daily_answer_handler, weekly_awards_job, ranking_callback, ranking_command, pregunta_dia_info
 from handlers.season_pass import ensure_season_tables, nivel_temporada, pase_command, ranking_niveles, aprobar_aporte, gifperfil_command, profile_gif_input
@@ -87,7 +82,6 @@ from handlers.palabra_relampago import ensure_palabra_tables, palabra_hourly_job
 from handlers.batalla_naval import batalla_naval, cancelar_naval, naval_callback, ranking_naval, ensure_naval_tables
 from handlers.gato import gato, cancelar_gato, ranking_gato, gato_callback, ensure_gato_tables
 from handlers.saocb_telegram import sao_command, sao_name_command, sao_callback, ensure_saocb_telegram_tables
-from handlers.saocb_mobile import sao_app_link_command, ensure_saocb_mobile_tables
 from handlers.pokemon_gen1 import (pokemon_command, pokedex_command, equipo_command, mostrarequipo_command, pokeobjetos_command, cancelarbatallapokemon_command, nombrarpokemon_command, fotopokemon_command, presumirpokemon_command, batallapokemon_command, batalladoblepokemon_command, entrenamientopokemon_command, entregar_command, intercambiopokemon_command, cancelarintercambiopokemon_command, gifintercambio_command, quitargifintercambio_command, shinys_command, rankingpokemon_command, cajapokemon_command, cajaobjetospokemon_command, darcajapokemon_command, torneopokemon_command, poketest_command, entrenador_command, liberarpokemon_command, caramelospokemon_command, pokemonsalvaje_command, npcpokemon_command, medallas_command, imagenesnpc_command, npcahora_command, liderahora_command, crianzapokemon_command, guarderiapokemon_command, huevos_command, regalarhuevo_command, darhuevo_command, imageneshuevo_command, huevoahora_command, evento_command, imagenesevento_command, halloweenahora_command, npchalloweenahora_command, jefehalloween_command, pokemon_egg_activity, pokemon_breeding_ready_job, pokemon_egg_event_job, pokemon_halloween_event_job, pokemon_halloween_npc_job, pokemon_halloween_boss_job, safari_command, rocketpokemon_command, rocketahora_command, raidpokemon_command, raidahora_command, misionespokemon_command, logrospokemon_command, amistadpokemon_command, climapokemon_command, ligapokemon_command, pokemon_weather_job, pokemon_rocket_job, pokemon_raid_job, pokemon_daily_missions_job, pokemon_adventure_maintenance_job, pokemon_wild_spawn_job, pokemon_npc_spawn_job, pokemon_leader_spawn_job, pokemon_callback, pokemon_text_input, pokemon_media_input, ensure_pokemon_tables)
 
 # Constants
@@ -493,12 +487,7 @@ def main() -> None:
     ensure_fact_tables()
     ensure_casino_pvp_tables()
     ensure_triple_dice_tables()
-    ensure_drawing_tables()
     ensure_presentation_tables()
-    try:
-        ensure_dante_tables()
-    except Exception as exc:
-        print(f"[DANTE INIT] DANTE no pudo iniciar y queda aislado; PiBot continúa: {type(exc).__name__}: {exc}")
     ensure_music_tables()
     ensure_vinculo_tables()
     ensure_extras_tables()
@@ -509,7 +498,6 @@ def main() -> None:
     ensure_naval_tables()
     ensure_gato_tables()
     ensure_saocb_telegram_tables()
-    ensure_saocb_mobile_tables()
     ensure_pokemon_tables()
     
     print("[INIT] Restarting active combats...")
@@ -526,7 +514,6 @@ def main() -> None:
         app.job_queue.run_repeating(bankiu_collect_overdue_job, interval=3600, first=30, name="bankiu_overdue")
         app.job_queue.run_repeating(auction_maintenance_job, interval=60, first=15, name="auction_maintenance")
         app.job_queue.run_repeating(presentation_watchdog_job, interval=60, first=10, name="presentation_watchdog")
-        app.job_queue.run_repeating(drawing_maintenance_job, interval=30, first=12, name="drawing_maintenance")
         from datetime import datetime, timedelta
         from zoneinfo import ZoneInfo
         _qnow=datetime.now(ZoneInfo("America/Mexico_City")); _qnext=(_qnow+timedelta(hours=1)).replace(minute=0,second=0,microsecond=0)
@@ -584,9 +571,6 @@ def main() -> None:
     # No polling loop and no per-member API scan.
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS | filters.StatusUpdate.LEFT_CHAT_MEMBER, member_state_observer), group=-6)
 
-    # DANTE observes independently of presentation controls.
-    app.add_handler(MessageHandler(filters.ALL, dante_observer), group=-5)
-
     # Group -4: capture genuinely new members BEFORE auto-registration. Sends nothing.
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, silent_new_member_watch), group=-4)
     # Any genuine text/media in Presentaciones cancels the 30-minute removal timer.
@@ -604,8 +588,6 @@ def main() -> None:
     app.add_handler(CommandHandler("start", start), group=0)
     app.add_handler(CommandHandler(["sao", "saocb", "aincrad"], sao_command), group=0)
     app.add_handler(CommandHandler("saonombre", sao_name_command), group=0)
-    app.add_handler(CommandHandler("saoapp", sao_app_link_command), group=0)
-    app.add_handler(CommandHandler("dante", dante_command), group=0)
     app.add_handler(CommandHandler("presentaciones", presentaciones_command), group=0)
     app.add_handler(CommandHandler("todos", todos), group=0)
     app.add_handler(CommandHandler("comandos", comandos), group=0)
@@ -756,8 +738,6 @@ def main() -> None:
     app.add_handler(CommandHandler("caramelospokemon", caramelospokemon_command), group=2)
     app.add_handler(CommandHandler("pokemonsalvaje", pokemonsalvaje_command), group=2)
     app.add_handler(CommandHandler("poketest", poketest_command), group=2)
-    app.add_handler(CommandHandler("dibujar", dibujar), group=2)
-    app.add_handler(CommandHandler("matardibujo", matar_dibujo), group=2)
     app.add_handler(CommandHandler("titulos", titulos), group=2)
     app.add_handler(CommandHandler("comprartitulo", comprartitulo), group=2)
     app.add_handler(CommandHandler("mistitulos", mistitulos), group=2)
@@ -778,7 +758,6 @@ def main() -> None:
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND, profile_text_input), group=2)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.PHOTO, profile_photo_input), group=2)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.ANIMATION, profile_gif_input), group=2)
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, drawing_guess), group=3)
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, daily_answer_handler), group=4)
     # Grupo separado para que no compita con Dibuja ni Pregunta del Día.
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, palabra_guess), group=7)
@@ -838,7 +817,6 @@ def main() -> None:
         CallbackQueryHandler(cosmetics_callback, pattern="^cos_"),
         group=5
     )
-    app.add_handler(CallbackQueryHandler(dante_callback, pattern="^dante:"), group=5)
     app.add_handler(CallbackQueryHandler(social_callback, pattern="^soc:"), group=5)
     app.add_handler(CallbackQueryHandler(vinculo_callback, pattern="^vin:"), group=5)
     app.add_handler(
@@ -857,7 +835,6 @@ def main() -> None:
     app.add_handler(CallbackQueryHandler(pokemon_callback, pattern="^pk:"), group=5)
     app.add_handler(CallbackQueryHandler(emoji_game_callback, pattern="^eg:"), group=5)
     app.add_handler(CallbackQueryHandler(ranking_callback, pattern="^cr:rank$"), group=5)
-    app.add_handler(CallbackQueryHandler(drawing_callback, pattern="^draw:"), group=5)
     app.add_handler(CallbackQueryHandler(help_callback, pattern="^ph:"), group=5)
     app.add_handler(CallbackQueryHandler(channel_callback, pattern="^ch:"), group=5)
     app.add_handler(
@@ -882,9 +859,8 @@ def main() -> None:
 
     # Start the bot. SAO-CB is now Telegram-native and uses PostgreSQL directly;
     # the retired Android bridge API is intentionally not started.
-    print("🤖 PiBot listo. SAO-CB Telegram Reborn activo; iniciando servidor web y guardia de instancia...")
+    print("🤖 PiBot listo. SAO-CB Telegram Reborn activo; iniciando guardia de instancia...")
     import threading, time
-    threading.Thread(target=run_server, daemon=True, name="pibot-web").start()
     while not acquire_single_poller_lock():
         print("[INSTANCE] Otra instancia de PiBot ya posee el polling. Esta copia queda en espera segura.")
         time.sleep(15)
