@@ -754,12 +754,11 @@ def main() -> None:
     # Dice handler for combat is in group=1 with detectar_dado
     app.add_handler(CommandHandler("ataque", ataque), group=2)  # Backward compatibility
 
-    # Guess detector: only reacts when an active drawing round exists in this exact chat/topic.
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND, profile_text_input), group=2)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.PHOTO, profile_photo_input), group=2)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.ANIMATION, profile_gif_input), group=2)
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, daily_answer_handler), group=4)
-    # Grupo separado para que no compita con Dibuja ni Pregunta del Día.
+    # Grupo separado para que no compita con Pregunta del Día.
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, palabra_guess), group=7)
 
     # Paid music posts. Disabled safely until MUSIC_THREAD_ID is configured.
