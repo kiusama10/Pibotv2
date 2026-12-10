@@ -96,6 +96,7 @@ from src.database.database import create_database, create_tables, restart_all_co
 # Handler imports - General commands
 from handlers.general import dar, ver, regalar, numero_azar, quitar, userid
 from handlers.starting_menu import start, comandos, menu_callback
+from handlers.chat_rules import rules_command, set_rules_command, ensure_rules_table
 from handlers.tienda import tienda, tienda_callback
 from handlers.inventario import inventario, inventario_callback, usar
 from handlers.battles import lucha, ataque, aceptar_lucha, cancelar_lucha
@@ -556,6 +557,7 @@ def main() -> None:
     ensure_naval_tables()
     ensure_gato_tables()
     ensure_saocb_telegram_tables()
+    ensure_rules_table()
     ensure_pokemon_tables()
     
     print("[INIT] Restarting active combats...")
@@ -653,6 +655,8 @@ def main() -> None:
 
     # Group 0: Core commands (start, admin commands)
     app.add_handler(CommandHandler("start", start), group=0)
+    app.add_handler(CommandHandler("rules", rules_command), group=0)
+    app.add_handler(CommandHandler("st", set_rules_command), group=0)
     app.add_handler(CommandHandler(["sao", "saocb", "aincrad"], sao_command), group=0)
     app.add_handler(CommandHandler("saonombre", sao_name_command), group=0)
     app.add_handler(CommandHandler("presentaciones", presentaciones_command), group=0)
