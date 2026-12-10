@@ -161,7 +161,7 @@ async def edit_message_with_local_media(
             except BadRequest as exc:
                 if not _is_invalid_cached_file_id(exc):
                     raise
-                delete_telegram_media_file_id(cache_key)
+                _forget_file_id(cache_key, media_type)
                 print("[MEDIA CACHE] Telegram rechazó un file_id; se volverá a subir el recurso.")
 
         with open(path, "rb") as source:
