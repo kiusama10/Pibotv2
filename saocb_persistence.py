@@ -13,7 +13,7 @@ from pathlib import Path
 
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 DB_PATH = os.getenv("SAOCB_DB_PATH", "/tmp/saocb.db")
-_SYNC_ENABLED = os.getenv("SAOCB_PG_SNAPSHOT", "1") == "1" and bool(DATABASE_URL)
+_SYNC_ENABLED = False  # Legacy SQLite snapshot bridge disabled: SAO-CB uses PostgreSQL directly.
 _lock = threading.RLock()
 _restored = False
 
