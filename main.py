@@ -36,7 +36,7 @@ def _start_health_server():
                 status = 404
             else:
                 # Liveness only: no database or Telegram API call per monitor ping.
-                payload = {"status": "ok", "service": "PiBotv2", "mode": "telegram_polling"}
+                payload = {"status": "ok", "service": "PiBotv2", "mode": "telegram_polling", "release": "render-http-v2"}
                 status = 200
 
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -63,7 +63,7 @@ def _start_health_server():
         daemon=True,
         name="pibot-health-http",
     ).start()
-    print(f"[HEALTH] Listener activo en 0.0.0.0:{port}; rutas /heatly y /health")
+    print(f"[HEALTH] RENDER_HTTP_V2 activo en 0.0.0.0:{port}; rutas /heatly y /health", flush=True)
     return server
 
 if __name__ == "__main__":
