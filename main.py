@@ -140,7 +140,7 @@ from handlers.palabra_relampago import ensure_palabra_tables, palabra_hourly_job
 from handlers.batalla_naval import batalla_naval, cancelar_naval, naval_callback, ranking_naval, ensure_naval_tables
 from handlers.gato import gato, cancelar_gato, ranking_gato, gato_callback, ensure_gato_tables
 from handlers.saocb_telegram import sao_command, sao_name_command, sao_callback, ensure_saocb_telegram_tables
-from handlers.pokemon_gen1 import (pokemon_command, pokedex_command, equipo_command, mostrarequipo_command, pokeobjetos_command, cancelarbatallapokemon_command, nombrarpokemon_command, fotopokemon_command, presumirpokemon_command, batallapokemon_command, batalladoblepokemon_command, entrenamientopokemon_command, entregar_command, intercambiopokemon_command, cancelarintercambiopokemon_command, gifintercambio_command, quitargifintercambio_command, shinys_command, rankingpokemon_command, cajapokemon_command, cajaobjetospokemon_command, darcajapokemon_command, torneopokemon_command, poketest_command, entrenador_command, liberarpokemon_command, caramelospokemon_command, pokemonsalvaje_command, npcpokemon_command, medallas_command, imagenesnpc_command, npcahora_command, liderahora_command, crianzapokemon_command, guarderiapokemon_command, huevos_command, regalarhuevo_command, darhuevo_command, imageneshuevo_command, huevoahora_command, evento_command, imagenesevento_command, halloweenahora_command, npchalloweenahora_command, jefehalloween_command, pokemon_egg_activity, pokemon_breeding_ready_job, pokemon_egg_event_job, pokemon_halloween_event_job, pokemon_halloween_npc_job, pokemon_halloween_boss_job, safari_command, rocketpokemon_command, rocketahora_command, raidpokemon_command, raidahora_command, misionespokemon_command, logrospokemon_command, amistadpokemon_command, climapokemon_command, ligapokemon_command, pokemon_weather_job, pokemon_rocket_job, pokemon_raid_job, pokemon_daily_missions_job, pokemon_adventure_maintenance_job, pokemon_wild_spawn_job, pokemon_npc_spawn_job, pokemon_leader_spawn_job, pokemon_callback, pokemon_text_input, pokemon_media_input, ensure_pokemon_tables)
+from handlers.pokemon_gen1 import (pokemon_command, pokedex_command, equipo_command, mostrarequipo_command, pokeobjetos_command, cancelarbatallapokemon_command, nombrarpokemon_command, fotopokemon_command, presumirpokemon_command, batallapokemon_command, batalladoblepokemon_command, entrenamientopokemon_command, entregar_command, intercambiopokemon_command, cancelarintercambiopokemon_command, gifintercambio_command, quitargifintercambio_command, shinys_command, rankingpokemon_command, cajapokemon_command, cajaobjetospokemon_command, darcajapokemon_command, torneopokemon_command, poketest_command, entrenador_command, liberarpokemon_command, caramelospokemon_command, pokemonsalvaje_command, npcpokemon_command, medallas_command, imagenesnpc_command, npcahora_command, liderahora_command, crianzapokemon_command, guarderiapokemon_command, huevos_command, regalarhuevo_command, darhuevo_command, imageneshuevo_command, huevoahora_command, evento_command, imagenesevento_command, halloweenahora_command, npchalloweenahora_command, jefehalloween_command, pokemon_egg_activity, pokemon_breeding_ready_job, pokemon_egg_event_job, pokemon_halloween_event_job, pokemon_halloween_npc_job, pokemon_halloween_boss_job, safari_command, rocketpokemon_command, rocketahora_command, misionespokemon_command, logrospokemon_command, amistadpokemon_command, climapokemon_command, ligapokemon_command, pokemon_weather_job, pokemon_rocket_job, pokemon_daily_missions_job, pokemon_adventure_maintenance_job, pokemon_wild_spawn_job, pokemon_npc_spawn_job, pokemon_leader_spawn_job, pokemon_callback, pokemon_text_input, pokemon_media_input, ensure_pokemon_tables)
 
 # Constants
 RUTA_CASTIGADOS = PUNISHMENT_FILE
@@ -621,12 +621,9 @@ def main() -> None:
         app.job_queue.run_daily(pokemon_halloween_npc_job, time=_pk_dt_time(hour=19, minute=15, tzinfo=ZoneInfo('America/Mexico_City')), name='pokemon_halloween_npc_daily')
         # El jefe reintenta durante la ventana nocturna si Telegram o el tema fallaron.
         app.job_queue.run_repeating(pokemon_halloween_boss_job, interval=900, first=10, name='pokemon_halloween_boss_retry_15m')
-        # Expansión Pokémon: clima, Rocket diario, incursiones cada ~2 días y mantenimiento de eventos.
+        # Expansión Pokémon: clima, Rocket diario y mantenimiento de eventos.
         app.job_queue.run_repeating(pokemon_weather_job, interval=21600, first=600, name='pokemon_weather_6h')
         app.job_queue.run_daily(pokemon_rocket_job, time=_pk_dt_time(hour=17, minute=45, tzinfo=ZoneInfo('America/Mexico_City')), name='pokemon_rocket_daily')
-        # Reintenta el chequeo varias veces al día. El propio job respeta el cooldown
-        # de 47 h desde una incursión publicada con éxito y limpia intentos fantasma.
-        app.job_queue.run_repeating(pokemon_raid_job, interval=21600, first=300, name='pokemon_raid_check_6h')
         app.job_queue.run_daily(pokemon_daily_missions_job, time=_pk_dt_time(hour=0, minute=0, tzinfo=ZoneInfo('America/Mexico_City')), name='pokemon_daily_missions_24h')
         app.job_queue.run_repeating(pokemon_adventure_maintenance_job, interval=60, first=30, name='pokemon_adventure_maintenance')
         # Pregunta del Día: 10:00 AM hora de México. El coordinador reserva su ventana para evitar choques.
@@ -772,8 +769,6 @@ def main() -> None:
     app.add_handler(CommandHandler("safari", safari_command), group=2)
     app.add_handler(CommandHandler("rocketpokemon", rocketpokemon_command), group=2)
     app.add_handler(CommandHandler("rocketahora", rocketahora_command), group=2)
-    app.add_handler(CommandHandler("raidpokemon", raidpokemon_command), group=2)
-    app.add_handler(CommandHandler("raidahora", raidahora_command), group=2)
     app.add_handler(CommandHandler("misionespokemon", misionespokemon_command), group=2)
     app.add_handler(CommandHandler("logrospokemon", logrospokemon_command), group=2)
     app.add_handler(CommandHandler("amistadpokemon", amistadpokemon_command), group=2)
