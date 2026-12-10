@@ -197,6 +197,17 @@ def create_tables():
         """)
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_item_gifs_item ON item_gifs_tb(id_item)")
 
+        # Telegram media cache: reutiliza file_id de recursos locales para evitar
+        # volver a subir imágenes/GIF después de cada uso o reinicio de Render.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS telegram_media_cache_tb (
+                cache_key TEXT PRIMARY KEY,
+                media_type TEXT NOT NULL CHECK (media_type IN ('photo','animation')),
+                telegram_file_id TEXT NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+        """)
+
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS perfiles_tb (
                 id_user BIGINT PRIMARY KEY REFERENCES usuarios_tb(id_user) ON DELETE CASCADE,
@@ -1760,6 +1771,65 @@ def add_item_gif(id_item:int,file_id:str,added_by:int=None):
     except Exception as e:
         conn.rollback(); print('[SHOP GIF]',e); return False
     finally:_put_connection(conn)
+
+def get_telegram_media_file_id(cache_key:str, media_type:str):
+    """Return a Telegram file_id for a previously uploaded local asset."""
+    conn=_get_connection()
+    try:
+        c=conn.cursor()
+        c.execute(
+            "SELECT telegram_file_id FROM telegram_media_cache_tb WHERE cache_key=%s AND media_type=%s",
+            (str(cache_key),str(media_type))
+        )
+        row=c.fetchone()
+        return row[0] if row else None
+    except Exception as e:
+        print('[MEDIA CACHE GET]',type(e).__name__,e)
+        return None
+    finally:
+        _put_connection(conn)
+
+
+def save_telegram_media_file_id(cache_key:str, media_type:str, file_id:str):
+    """Persist a Telegram file_id so the asset is not uploaded again."""
+    if not cache_key or not file_id or media_type not in ('photo','animation'):
+        return False
+    conn=_get_connection()
+    try:
+        c=conn.cursor()
+        c.execute("""
+            INSERT INTO telegram_media_cache_tb(cache_key,media_type,telegram_file_id,updated_at)
+            VALUES(%s,%s,%s,NOW())
+            ON CONFLICT(cache_key) DO UPDATE
+            SET media_type=EXCLUDED.media_type,
+                telegram_file_id=EXCLUDED.telegram_file_id,
+                updated_at=NOW()
+        """,(str(cache_key),str(media_type),str(file_id)))
+        conn.commit()
+        return True
+    except Exception as e:
+        conn.rollback()
+        print('[MEDIA CACHE SAVE]',type(e).__name__,e)
+        return False
+    finally:
+        _put_connection(conn)
+
+
+def delete_telegram_media_file_id(cache_key:str):
+    """Remove a rejected/stale Telegram file_id from the persistent cache."""
+    conn=_get_connection()
+    try:
+        c=conn.cursor()
+        c.execute("DELETE FROM telegram_media_cache_tb WHERE cache_key=%s",(str(cache_key),))
+        conn.commit()
+        return True
+    except Exception as e:
+        conn.rollback()
+        print('[MEDIA CACHE DELETE]',type(e).__name__,e)
+        return False
+    finally:
+        _put_connection(conn)
+
 
 def set_item_category(id_item:int,category:str):
     conn=_get_connection()
