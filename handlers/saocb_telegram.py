@@ -656,12 +656,16 @@ async def _show_quests(q, uid: int):
         quests = c.fetchall()
     finally:
         _put_connection(conn)
+    # Keep the normal 10-floor window, but allow the next configured milestone
+    # when the gap between seeded floors is larger (e.g. 20 -> 35 -> 50 -> 75).
+    next_floor = min((row[1] for row in quests if row[1] > p["floor"] + 10), default=None)
     lines = ["🗺️ QUESTS DE AINCRAD", f"💥 Tu poder: {power:,} · ⚡ {p['stamina']}/{MAX_STAMINA}", ""]
     rows = []
     for qid, floor, name, enemy, rec, sta in quests:
-        lock = "🔒" if floor > p["floor"] + 10 else "⚔️"
+        unlocked = floor <= p["floor"] + 10 or floor == next_floor
+        lock = "⚔️" if unlocked else "🔒"
         lines.append(f"{lock} Piso {floor} · {name} · Rec {rec:,}")
-        if lock != "🔒": rows.append([InlineKeyboardButton(f"P{floor} · {name}", callback_data=f"sao:quest:{qid}")])
+        if unlocked: rows.append([InlineKeyboardButton(f"P{floor} · {name}", callback_data=f"sao:quest:{qid}")])
     rows.append([InlineKeyboardButton("⬅️ Aincrad", callback_data="sao:home")])
     await q.edit_message_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(rows))
 
@@ -711,7 +715,19 @@ def _start_battle(user_id: int, qid: int) -> Tuple[bool, str]:
     if not party:return False,"Necesitas al menos una unidad en tu party."
     conn = _get_connection()
     try:
-        c=conn.cursor(); stamina,_=_regen_stamina_locked(c,user_id)
+        c=conn.cursor()
+        # Enforce the same floor progression on the server, not only in the menu.
+        c.execute("SELECT floor FROM saocb_players_tb WHERE user_id=%s FOR UPDATE",(user_id,))
+        player_row=c.fetchone()
+        if not player_row:
+            conn.rollback(); return False,"Primero debes crear tu jugador de Aincrad."
+        player_floor=int(player_row[0])
+        c.execute("SELECT MIN(floor) FROM saocb_quests_tb WHERE active=TRUE AND floor>%s",(player_floor+10,))
+        next_row=c.fetchone()
+        next_floor=int(next_row[0]) if next_row and next_row[0] is not None else None
+        if quest["floor"]>player_floor+10 and quest["floor"]!=next_floor:
+            conn.rollback(); return False,"Ese piso sigue bloqueado. Completa primero las misiones disponibles."
+        stamina,_=_regen_stamina_locked(c,user_id)
         c.execute("SELECT 1 FROM saocb_battles_tb WHERE user_id=%s",(user_id,))
         if c.fetchone(): conn.rollback(); return False,"Ya tienes una batalla activa."
         if stamina<quest["stamina_cost"]: conn.rollback(); return False,"No tienes suficiente stamina."
