@@ -4481,7 +4481,7 @@ async def pokemon_halloween_boss_job(context:ContextTypes.DEFAULT_TYPE):
         except Exception as e:print('[PK Halloween boss job]',type(e).__name__,e)
 
 
-# ==================== EXPANSIÓN POKÉMON · SAFARI / ROCKET / RAID / LIGA ====================
+# ==================== EXPANSIÓN POKÉMON · SAFARI / ROCKET / LIGA ====================
 
 def _world_state_cursor(c,key:str,default:str|None=None)->str|None:
     c.execute("SELECT state_value FROM pokemon_world_state_tb WHERE state_key=%s",(str(key),))
