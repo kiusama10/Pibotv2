@@ -29,7 +29,7 @@ def _start_health_server():
     from urllib.parse import urlsplit
 
     class HealthHandler(BaseHTTPRequestHandler):
-        def do_GET(self):
+        def _send_health_response(self, include_body=True):
             path = urlsplit(self.path).path.rstrip("/") or "/"
             if path not in {"/", "/heatly", "/health", "/healthz"}:
                 payload = {"status": "not_found", "service": "PiBotv2"}
@@ -45,10 +45,19 @@ def _start_health_server():
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            try:
-                self.wfile.write(body)
-            except (BrokenPipeError, ConnectionResetError):
-                pass
+            if include_body:
+                try:
+                    self.wfile.write(body)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+        def do_GET(self):
+            self._send_health_response(include_body=True)
+
+        def do_HEAD(self):
+            # UptimeRobot checks with HEAD first; return the same status and
+            # headers as GET, but without a response body as required by HTTP.
+            self._send_health_response(include_body=False)
 
         def log_message(self, format, *args):
             # Avoid one log line for every external uptime check.
