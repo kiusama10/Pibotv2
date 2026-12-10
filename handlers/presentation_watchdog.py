@@ -384,11 +384,6 @@ async def detect_presentation_message(update: Update, context: ContextTypes.DEFA
         if mark_presented(chat.id, user.id):
             await _delete_pibot_prompt(context, chat.id, user.id)
             try:
-                from handlers.dante import record_system_event
-                record_system_event(chat.id, user.id, 'presentation_completed', {'text': True, 'word_count': len(words)})
-            except Exception:
-                pass
-            try:
                 confirmation = await msg.reply_text(f"✅ Presentación por texto registrada, {visible_user(user=user)}.")
                 _schedule_message_deletion(context, chat.id, confirmation.message_id, name="presentation_confirmation")
             except Exception:
@@ -399,21 +394,11 @@ async def detect_presentation_message(update: Update, context: ContextTypes.DEFA
         return
     # Telegram marks true forwards through forward_origin. Re-recorded audio cannot be reliably detected.
     if getattr(msg, 'forward_origin', None) is not None:
-        try:
-            from handlers.dante import record_system_event
-            record_system_event(chat.id, user.id, 'presentation_forward_rejected')
-        except Exception:
-            pass
         notice = await msg.reply_text(f"🎙️ {visible_user(user=user)}, la nota reenviada no cuenta como presentación. Envía una nota de voz nueva.")
         _schedule_message_deletion(context, chat.id, notice.message_id, name="presentation_rejected")
         return
     if mark_presented(chat.id, user.id):
         await _delete_pibot_prompt(context, chat.id, user.id)
-        try:
-            from handlers.dante import record_system_event
-            record_system_event(chat.id, user.id, 'presentation_completed', {'voice': True})
-        except Exception:
-            pass
         confirmation = await msg.reply_text(f"✅ Presentación registrada, {visible_user(user=user)}.")
         _schedule_message_deletion(context, chat.id, confirmation.message_id, name="presentation_confirmation")
 
