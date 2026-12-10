@@ -5873,6 +5873,22 @@ async def _pokemon_extended_callback(update:Update,context:ContextTypes.DEFAULT_
         except Exception:await q.answer('Abre primero el privado de PiBot con /start.',show_alert=True)
         return True
 
+    if action=='egghatch':
+        egg_id=int(p[2]); conn=_get_connection(); row=None
+        try:
+            c=conn.cursor(); c.execute("SELECT owner_id,status,progress FROM pokemon_eggs_tb WHERE egg_id=%s FOR UPDATE",(egg_id,)); row=c.fetchone(); conn.rollback()
+        finally:_put_connection(conn)
+        if not row or int(row[0])!=uid:return await q.answer('Ese huevo no es tuyo.',show_alert=True) or True
+        if str(row[1])!='hatching' or int(row[2])<EGG_PROGRESS_MAX:return await q.answer('Ese huevo todavía no está listo.',show_alert=True) or True
+        await q.answer('🥚 ¡Empieza la eclosión!',show_alert=False)
+        try:
+            if getattr(q.message,'photo',None) or getattr(q.message,'animation',None):await q.edit_message_caption(caption='🥚 El huevo está temblando... ✨',reply_markup=None)
+            else:await q.edit_message_text('🥚 El huevo está temblando... ✨',reply_markup=None)
+        except Exception:pass
+        name=(q.from_user.full_name or q.from_user.first_name or q.from_user.username or f'Entrenador {uid}').strip()
+        await _hatch_egg(context,egg_id,q.message.chat_id,getattr(q.message,'message_thread_id',None),name)
+        return True
+
     # Las incursiones ya no están disponibles; responde a los botones antiguos sin ejecutar lógica retirada.
     if action.startswith('raid'):
         await q.answer('Las incursiones Pokémon están desactivadas.', show_alert=True)
