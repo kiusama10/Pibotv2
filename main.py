@@ -20,6 +20,55 @@ socket.getaddrinfo = getaddrinfo_ipv4
 
 import json
 import os
+
+
+def _start_health_server():
+    """Open a tiny HTTP listener for Render and external uptime checks."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+    from urllib.parse import urlsplit
+
+    class HealthHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            path = urlsplit(self.path).path.rstrip("/") or "/"
+            if path not in {"/", "/heatly", "/health", "/healthz"}:
+                payload = {"status": "not_found", "service": "PiBotv2"}
+                status = 404
+            else:
+                # Liveness only: no database or Telegram API call per monitor ping.
+                payload = {"status": "ok", "service": "PiBotv2", "mode": "telegram_polling"}
+                status = 200
+
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def log_message(self, format, *args):
+            # Avoid one log line for every external uptime check.
+            return
+
+    port = int(os.environ.get("PORT", "10000"))
+    server = ThreadingHTTPServer(("0.0.0.0", port), HealthHandler)
+    server.daemon_threads = True
+    Thread(
+        target=server.serve_forever,
+        kwargs={"poll_interval": 0.5},
+        daemon=True,
+        name="pibot-health-http",
+    ).start()
+    print(f"[HEALTH] Listener activo en 0.0.0.0:{port}; rutas /heatly y /health")
+    return server
+
+if __name__ == "__main__":
+    # Bind immediately, before importing the bot's many handlers.
+    _HEALTH_SERVER = _start_health_server()
 from telegram import ChatPermissions, Update
 from telegram.ext import (
     Application,
@@ -458,51 +507,6 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> N
         except Exception: pass
 
 
-def _start_health_server():
-    """Open a tiny HTTP listener for Render and external uptime checks."""
-    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-    from threading import Thread
-    from urllib.parse import urlsplit
-
-    class HealthHandler(BaseHTTPRequestHandler):
-        def do_GET(self):
-            path = urlsplit(self.path).path.rstrip("/") or "/"
-            if path not in {"/", "/heatly", "/health", "/healthz"}:
-                payload = {"status": "not_found", "service": "PiBotv2"}
-                status = 404
-            else:
-                # Liveness only: no database or Telegram API call per monitor ping.
-                payload = {"status": "ok", "service": "PiBotv2", "mode": "telegram_polling"}
-                status = 200
-
-            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            try:
-                self.wfile.write(body)
-            except (BrokenPipeError, ConnectionResetError):
-                pass
-
-        def log_message(self, format, *args):
-            # Avoid one log line for every external uptime check.
-            return
-
-    port = int(os.environ.get("PORT", "10000"))
-    server = ThreadingHTTPServer(("0.0.0.0", port), HealthHandler)
-    server.daemon_threads = True
-    Thread(
-        target=server.serve_forever,
-        kwargs={"poll_interval": 0.5},
-        daemon=True,
-        name="pibot-health-http",
-    ).start()
-    print(f"[HEALTH] Listener activo en 0.0.0.0:{port}; rutas /heatly y /health")
-    return server
-
-
 # ==================== BOT SETUP AND EXECUTION ====================
 
 def main() -> None:
@@ -516,9 +520,6 @@ def main() -> None:
     - Message filters for images and special messages
     - Punishment filter to enforce confinement
     """
-    # Start the HTTP listener immediately so Render detects PORT before DB startup.
-    _health_server = _start_health_server()
-
     # Initialize database
     print("[INIT] Creating database if it doesn't exist...")
     create_database()
