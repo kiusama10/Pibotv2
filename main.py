@@ -36,7 +36,7 @@ def _start_health_server():
                 status = 404
             else:
                 # Liveness only: no database or Telegram API call per monitor ping.
-                payload = {"status": "ok", "service": "PiBotv2", "mode": "telegram_polling", "release": "render-http-v2"}
+                payload = {"status": "ok", "service": "PiBotv2", "mode": "process_alive", "release": "render-http-v2"}
                 status = 200
 
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
