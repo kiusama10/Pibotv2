@@ -122,7 +122,7 @@ TRAINING_LOSS_PIPESOS = 300
 TRAINING_HELD_DROP_CHANCE = 0.08
 
 
-# Expansión Pokémon: Safari, Team Rocket, Incursiones, Liga y progresión.
+# Expansión Pokémon: Safari, Team Rocket, Liga y progresión.
 SAFARI_PASS_COST = 10_000
 SAFARI_DURATION_SECONDS = 1800
 SAFARI_START_BALLS = 10
@@ -132,17 +132,7 @@ SAFARI_LEGENDARY_APPEAR_CHANCE = 0.005  # 0.5% por exploración
 # Probabilidad máxima con el Pokémon a 0 PS; a más PS, menor captura.
 SAFARI_CAPTURE_CHANCE = {'comun':0.82,'raro':0.68,'epico':0.52,'legendario':0.10}
 ROCKET_EVENT_SECONDS = 1800
-RAID_EVENT_SECONDS = 2700
-RAID_USER_ATTACKS = 5
-RAID_ATTACK_COOLDOWN_SECONDS = 60  # Compatibilidad con incursiones anteriores.
-RAID_BOSS_DAMAGE_MULTIPLIER = 25  # Los ataques del jugador descuentan más PS compartidos del jefe.
-RAID_LEGENDARY_CHANCE = 0.10  # 10% de las incursiones pueden ser legendarias.
-RAID_LEGENDARY_BOSSES = (144,145,146,150,151)
-RAID_LEGENDARY_SHINY_DENOMINATOR = 256  # Se decide una sola vez por raid; nunca uno por participante.
-RAID_NORMAL_SHINY_DENOMINATOR = 512  # Muy raro; también es un único ejemplar para toda la incursión.
-RAID_LEGENDARY_CAPTURE_ATTEMPTS = 3
-RAID_LEGENDARY_CAPTURE_SECONDS = 600  # 10 minutos para que el entrenador elegido haga sus 3 tiros.
-RAID_LEGENDARY_DICE_SUCCESS = 6  # Solo un 6 captura al legendario.
+
 WEATHER_KEYS = ('despejado','lluvia','tormenta','niebla','soleado','viento')
 WEATHER_NAMES = {
     'despejado':'☀️ Despejado','lluvia':'🌧️ Lluvia','tormenta':'⛈️ Tormenta',
@@ -155,7 +145,6 @@ WEATHER_TYPES = {
 }
 ROCKET_WAVES = ('rocket_grunt_event','rocket_exec_event','jessie_event','james_event')
 LEAGUE_ORDER = ('lorelei_e4','bruno_e4','agatha_e4','lance_e4','champion_e4')
-RAID_BOSSES = (94,131,143,142,149)
 
 # Objetos equipables reales. El inventario sigue siendo pokemon_items_tb; cuando
 # uno se equipa se descuenta del inventario y queda ligado al ejemplar mediante
@@ -1126,45 +1115,6 @@ def ensure_pokemon_tables():
             )
         """)
         c.execute("ALTER TABLE pokemon_npc_encounters_tb ADD COLUMN IF NOT EXISTS event_ref BIGINT")
-        # Incursiones grupales con PS compartidos.
-        c.execute("""
-            CREATE TABLE IF NOT EXISTS pokemon_raids_tb(
-              raid_id BIGSERIAL PRIMARY KEY,
-              chat_id BIGINT NOT NULL,
-              thread_id BIGINT NOT NULL DEFAULT 0,
-              species_id SMALLINT NOT NULL,
-              level SMALLINT NOT NULL,
-              max_hp INT NOT NULL,
-              hp INT NOT NULL,
-              status TEXT NOT NULL DEFAULT 'active',
-              message_id BIGINT,
-              created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-              expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW()+INTERVAL '45 minutes'),
-              finished_at TIMESTAMPTZ
-            )
-        """)
-        c.execute("""
-            CREATE TABLE IF NOT EXISTS pokemon_raid_participants_tb(
-              raid_id BIGINT NOT NULL,
-              user_id BIGINT NOT NULL,
-              damage INT NOT NULL DEFAULT 0,
-              attacks INT NOT NULL DEFAULT 0,
-              last_attack_at TIMESTAMPTZ,
-              PRIMARY KEY(raid_id,user_id)
-            )
-        """)
-        # Estado persistente del combate por turnos de cada participante y del jefe compartido.
-        # ALTER permite actualizar instalaciones existentes sin borrar datos de las incursiones.
-        c.execute("ALTER TABLE pokemon_raids_tb ADD COLUMN IF NOT EXISTS boss_state_json TEXT NOT NULL DEFAULT '{}'")
-        c.execute("ALTER TABLE pokemon_raid_participants_tb ADD COLUMN IF NOT EXISTS battle_state_json TEXT NOT NULL DEFAULT '{}'")
-        c.execute("ALTER TABLE pokemon_raid_participants_tb ADD COLUMN IF NOT EXISTS battle_status TEXT NOT NULL DEFAULT 'idle'")
-        c.execute("ALTER TABLE pokemon_raid_participants_tb ADD COLUMN IF NOT EXISTS battle_message_id BIGINT")
-        # Captura especial de incursiones legendarias. Se añaden con ALTER para actualizar instalaciones existentes.
-        c.execute("ALTER TABLE pokemon_raids_tb ADD COLUMN IF NOT EXISTS is_legendary BOOLEAN NOT NULL DEFAULT FALSE")
-        c.execute("ALTER TABLE pokemon_raids_tb ADD COLUMN IF NOT EXISTS shiny BOOLEAN NOT NULL DEFAULT FALSE")
-        c.execute("ALTER TABLE pokemon_raids_tb ADD COLUMN IF NOT EXISTS catcher_id BIGINT")
-        c.execute("ALTER TABLE pokemon_raids_tb ADD COLUMN IF NOT EXISTS capture_attempts INT NOT NULL DEFAULT 0")
-        c.execute("ALTER TABLE pokemon_raids_tb ADD COLUMN IF NOT EXISTS capture_status TEXT NOT NULL DEFAULT 'none'")
         # Misiones, logros, Liga, Pokédex y clima.
         c.execute("""
             CREATE TABLE IF NOT EXISTS pokemon_daily_missions_tb(
@@ -3110,18 +3060,6 @@ async def cancelarbatallapokemon_command(update:Update, context:ContextTypes.DEF
             c.execute("DELETE FROM pokemon_safari_battles_tb WHERE battle_id=%s",(int(bid),))
             cancelled.append((int(bid),int(chat_id),int(message_id) if message_id else None))
 
-        # Incursiones: liberar el combate individual atascado sin cancelar la incursión
-        # compartida ni borrar el daño/recompensas ya registrados del jugador.
-        c.execute("""SELECT raid_id FROM pokemon_raid_participants_tb
-                     WHERE user_id=%s AND battle_status='active'
-                     FOR UPDATE""",(uid,))
-        raid_rows=c.fetchall()
-        for raid_row in raid_rows:
-            raid_id=int(raid_row[0])
-            c.execute("""UPDATE pokemon_raid_participants_tb
-                         SET battle_status='cancelled',battle_state_json='{}',battle_message_id=NULL
-                         WHERE raid_id=%s AND user_id=%s AND battle_status='active'""",(raid_id,uid))
-            cancelled.append((f'raid-{raid_id}',None,None))
         conn.commit()
     except Exception as e:
         conn.rollback()
@@ -3144,7 +3082,7 @@ async def cancelarbatallapokemon_command(update:Update, context:ContextTypes.DEF
     count=len(cancelled)
     return await update.effective_message.reply_text(
         f'🛑 Cancelé/liberé {count} combate(s) o reto(s) Pokémon pendiente(s).\n'
-        'Safari e incursiones grupales no se cierran: solo se libera tu combate individual.\n'
+        'Las sesiones Safari no se cierran: solo se libera tu combate individual.\n'
         'Ya puedes volver a retar o entrar de nuevo a tu combate.'
     )
 
@@ -4899,285 +4837,8 @@ async def rocketahora_command(update:Update,context:ContextTypes.DEFAULT_TYPE):
     if not ok:await update.effective_message.reply_text('No pude iniciar la invasión Rocket.')
 
 
-# ---------- Incursiones ----------
-RAID_SELECT = "raid_id,chat_id,thread_id,species_id,level,max_hp,hp,status,message_id,created_at,expires_at,is_legendary,shiny,catcher_id,capture_attempts,capture_status"
-
-
-def _raid_active_cursor(c,chat_id:int,thread_id:int|None,lock:bool=False):
-    # Una captura legendaria pendiente también bloquea otra incursión en el mismo tema.
-    sql=f"SELECT {RAID_SELECT} FROM pokemon_raids_tb WHERE chat_id=%s AND thread_id=%s AND status IN ('active','capture') ORDER BY raid_id DESC LIMIT 1"
-    if lock:sql+=' FOR UPDATE'
-    c.execute(sql,(int(chat_id),int(thread_id or 0))); return c.fetchone()
-
-
-def _raid_capture_markup(row):
-    if not row or str(row[7])!='capture' or str(row[15]) not in ('pending','none'):return None
-    return InlineKeyboardMarkup([[InlineKeyboardButton(f"🎲 Lanzar Poké Ball · {int(row[14])}/{RAID_LEGENDARY_CAPTURE_ATTEMPTS}",callback_data=f'pk:raidcatch:{int(row[0])}')]])
-
-
-def _raid_text(row,catcher_name:str|None=None)->str:
-    hp,maxhp=int(row[6]),int(row[5]); pct=max(0,min(100,round(hp/max(1,maxhp)*100))); bars=max(0,min(10,round(pct/10))); bar='█'*bars+'░'*(10-bars)
-    left=max(0,int((row[10]-datetime.now(timezone.utc)).total_seconds())) if row[10] else 0
-    legendary=bool(row[11])
-    if str(row[7])=='capture':
-        who=catcher_name or 'el entrenador elegido'
-        cap_title='🌟 LEGENDARIO DERROTADO' if legendary else '🏆 JEFE DE INCURSIÓN DERROTADO'
-        return (f"{cap_title}\n\n#{int(row[3]):03d} {NAMES[int(row[3])]} · Nv.{int(row[4])}\n"
-                f"🎯 {who} obtuvo la oportunidad de captura.\n🎲 Intentos usados: {int(row[14])}/{RAID_LEGENDARY_CAPTURE_ATTEMPTS}\n"
-                f"⏳ {(left+59)//60} min para completar la captura.\n\nSolo un 6 en el dado consigue atraparlo.")
-    title='🌟 INCURSIÓN LEGENDARIA' if legendary else '💥 INCURSIÓN POKÉMON'
-    power='\n⚠️ Los legendarios tienen MUCHOS más PS y nivel.' if legendary else ''
-    return (f"{title}\n\n👹 #{int(row[3]):03d} {NAMES[int(row[3])]} · Nv.{int(row[4])}\n"
-            f"❤️ {hp:,}/{maxhp:,} · {bar} {pct}%\n⏳ {(left+59)//60} min restantes\n\n"
-            f"⚔️ Entra al combate por privado, elige movimientos y lucha con hasta 4 Pokémon.\n"
-            f"🔁 Si uno cae, entra el siguiente automáticamente. El jefe ataca en cada turno y sus PS son compartidos.\n"
-            f"🏆 Todos los participantes que aporten daño reciben premio.{power}")
-
-
-def _raid_markup(row):
-    if not row:return None
-    if str(row[7])=='active':return InlineKeyboardMarkup([[InlineKeyboardButton('⚔️ Entrar al combate',callback_data=f'pk:raidattack:{int(row[0])}')]])
-    if str(row[7])=='capture':return _raid_capture_markup(row)
-    return None
-
-
-def _raid_team_state_cursor(c,uid:int)->dict|None:
-    """Construye un equipo de incursión usando los Pokémon actuales de /equipo."""
-    slots=_npc_team_slot_ids_cursor(c,int(uid)); mons=[]
-    for pid in slots[:TEAM_MAX_SIZE]:
-        c.execute("SELECT pokemon_id,species_id,nickname,level,xp,moves_json,media_type,media_file_id,wins,losses,shiny,iv_atk,iv_def,iv_spd,iv_spc,iv_hp,held_item_code,sex FROM pokemon_instances_tb WHERE owner_id=%s AND pokemon_id=%s",(int(uid),int(pid)))
-        r=c.fetchone()
-        if r:
-            mon=_battle_mon(r)
-            mon['sex']=r[17] if len(r)>17 else None
-            mons.append(mon)
-    if not mons:return None
-    return {'status':'active','active':0,'round':1,'damage':0,'mons':mons}
-
-
-def _raid_bar(hp:int,maxhp:int)->str:
-    pct=max(0,min(100,round(int(hp)/max(1,int(maxhp))*100)))
-    full=max(0,min(10,round(pct/10)))
-    return '█'*full+'░'*(10-full)
-
-
-def _raid_battle_text(raid,state:dict,note:str|None=None)->str:
-    rid=int(raid[0]); species=int(raid[3]); boss_hp=max(0,int(raid[6])); boss_max=max(1,int(raid[5]))
-    active_index=int(state.get('active',0)); mons=state.get('mons') or []
-    active=mons[active_index] if 0<=active_index<len(mons) else (mons[0] if mons else None)
-    alive=sum(1 for m in mons if int(m.get('hp',0))>0)
-    title='🌟 INCURSIÓN LEGENDARIA' if bool(raid[11]) else '💥 INCURSIÓN POKÉMON'
-    boss_pct=max(0,min(100,round(boss_hp/boss_max*100)))
-    lines=[f'{title} · COMBATE POR TURNOS', '',
-           f'👹 JEFE · #{species:03d} {NAMES.get(species,"Pokémon")} · Nv.{int(raid[4])}',
-           f'❤️ {boss_hp:,}/{boss_max:,} PS · {_raid_bar(boss_hp,boss_max)} {boss_pct}%', '']
-    if active:
-        mon_name=active.get('nickname') or NAMES.get(int(active.get('species',1)),'Pokémon')
-        base=NAMES.get(int(active.get('species',1)),'Pokémon')
-        shown=f'{mon_name} ({base})' if active.get('nickname') else base
-        lines += [f'🧢 TU POKÉMON · #{int(active.get("species",1)):03d} {"✨ " if active.get("shiny") else ""}{shown} · Nv.{int(active.get("level",1))}',
-                  f'❤️ {max(0,int(active.get("hp",0))):,}/{int(active.get("max_hp",1)):,} PS · {_raid_bar(int(active.get("hp",0)),int(active.get("max_hp",1)))}',
-                  f'👥 Pokémon disponibles: {alive}/{len(mons)} · 🔥 Daño aportado: {int(state.get("damage",0)):,}',
-                  f'🔁 Turno {int(state.get("round",1))}']
-    else:
-        lines.append('No se pudo cargar tu equipo.')
-    if note:lines += ['', note]
-    status=str(state.get('status','active'))
-    if status=='defeated':lines += ['', '💫 Todo tu equipo cayó. Ya no puedes seguir esta incursión.']
-    elif status in ('boss_defeated','completed'):lines += ['', '🏆 ¡El jefe fue derrotado!']
-    elif boss_hp<=0:lines += ['', '🏆 ¡El jefe fue derrotado!']
-    else:lines += ['', 'Elige un movimiento. El jefe responderá y, si tu Pokémon cae, entrará el siguiente.']
-    return '\n'.join(lines)
-
-
-def _raid_battle_markup(raid_id:int,state:dict):
-    if str(state.get('status'))!='active':return None
-    mons=state.get('mons') or []; idx=int(state.get('active',0))
-    if idx<0 or idx>=len(mons):return None
-    mon=mons[idx]
-    if int(mon.get('hp',0))<=0:return None
-    rows=[]
-    for move_idx,code in enumerate(mon.get('moves',[])[:4]):
-        if code not in MOVES:continue
-        pp=int(mon.get('pp',{}).get(code,0)); maxpp=int(MOVES[code][4])
-        if pp<=0:continue
-        name,tp=MOVES[code][0],MOVES[code][1]
-        rows.append([InlineKeyboardButton(f'{type_emoji(tp)} {name} · PP {pp}/{maxpp}',callback_data=f'pk:raidmove:{int(raid_id)}:{int(state.get("round",1))}:{move_idx}')])
-    living=[(i,m) for i,m in enumerate(mons) if i!=idx and int(m.get('hp',0))>0]
-    if living:rows.append([InlineKeyboardButton('🔄 Cambiar Pokémon',callback_data=f'pk:raidmovemenu:{int(raid_id)}:{int(state.get("round",1))}')])
-    return InlineKeyboardMarkup(rows) if rows else None
-
-
-def _raid_boss_state_cursor(c,raid)->dict:
-    c.execute("SELECT boss_state_json FROM pokemon_raids_tb WHERE raid_id=%s",(int(raid[0]),)); r=c.fetchone()
-    try:boss=json.loads((r[0] if r else '{}') or '{}')
-    except Exception:boss={}
-    if not isinstance(boss,dict) or not boss.get('moves'):
-        boss=_make_npc_mon(int(raid[3]),int(raid[4]))
-    boss['species']=int(raid[3]); boss['level']=int(raid[4])
-    boss['hp']=max(0,int(raid[6])); boss['max_hp']=max(1,int(raid[5]))
-    boss.setdefault('status',None); boss.setdefault('sleep',0); boss.setdefault('stages',{'atk':0,'def':0,'spd':0})
-    boss.setdefault('ivs',_roll_ivs(False)); boss.setdefault('held_item',None); boss.setdefault('choice_lock',None)
-    boss['moves']=[str(m) for m in boss.get('moves',[]) if str(m) in MOVES][:4]
-    if not boss['moves']:boss['moves']=available_moves(int(raid[3]),int(raid[4]))[:4]
-    boss['pp']={str(k):int(v) for k,v in (boss.get('pp') or {}).items() if str(k) in boss['moves']}
-    for code in boss['moves']:boss['pp'].setdefault(code,int(MOVES[code][4]))
-    return boss
-
-
-def _raid_restore_pp_if_empty(mon:dict)->bool:
-    moves=[str(m) for m in mon.get('moves',[]) if str(m) in MOVES]
-    if not moves or any(int(mon.get('pp',{}).get(code,0))>0 for code in moves):return False
-    mon.setdefault('pp',{})
-    for code in moves:mon['pp'][code]=int(MOVES[code][4])
-    return True
-
-
-def _raid_weighted_catcher(parts)->int|None:
-    if not parts:return None
-    users=[int(r[0]) for r in parts]; weights=[max(1,int(r[1])) for r in parts]
-    return int(random.choices(users,weights=weights,k=1)[0])
-
-
-async def _refresh_raid_message(context,raid_id:int):
-    conn=_get_connection(); row=None; catcher_name=None
-    try:
-        c=conn.cursor(); c.execute(f"SELECT {RAID_SELECT} FROM pokemon_raids_tb WHERE raid_id=%s",(raid_id,)); row=c.fetchone()
-        if row and row[13] is not None:catcher_name=_display_name_cursor(c,int(row[13]))
-    finally:_put_connection(conn)
-    if not row:return
-    status=str(row[7]); capstatus=str(row[15] or 'none')
-    if status=='capture':text=_raid_text(row,catcher_name)
-    elif status=='finished' and capstatus=='caught':
-        title='🏆 INCURSIÓN LEGENDARIA COMPLETADA' if bool(row[11]) else '🏆 INCURSIÓN COMPLETADA'
-        text=(f"{title}\n\n#{int(row[3]):03d} {NAMES[int(row[3])]} fue derrotado.\n"
-              f"🎉 {catcher_name or 'El entrenador elegido'} logró capturarlo en {int(row[14])}/{RAID_LEGENDARY_CAPTURE_ATTEMPTS} tiros."
-              + ("\n✨ ¡Y resultó ser SHINY!" if bool(row[12]) else ''))
-    elif status=='finished' and capstatus=='escaped':
-        title='💨 EL LEGENDARIO ESCAPÓ' if bool(row[11]) else '💨 EL JEFE DE INCURSIÓN ESCAPÓ'
-        text=(f"{title}\n\n#{int(row[3]):03d} {NAMES[int(row[3])]} fue derrotado en la incursión, "
-              f"pero escapó durante la captura.\n🎲 Se usaron {int(row[14])}/{RAID_LEGENDARY_CAPTURE_ATTEMPTS} tiros.")
-    elif status=='finished':text=f"🏆 INCURSIÓN COMPLETADA\n\n#{int(row[3]):03d} {NAMES[int(row[3])]} fue derrotado por el grupo.\n🎁 Premios entregados a los participantes."
-    elif status=='expired':text=f"💨 INCURSIÓN FALLIDA\n\n#{int(row[3]):03d} {NAMES[int(row[3])]} escapó."
-    else:text=_raid_text(row,catcher_name)
-    try:
-        await context.bot.edit_message_caption(chat_id=int(row[1]),message_id=int(row[8]),caption=text,reply_markup=_raid_markup(row))
-    except Exception:
-        try:await context.bot.edit_message_text(chat_id=int(row[1]),message_id=int(row[8]),text=text,reply_markup=_raid_markup(row))
-        except Exception:pass
-
-
-def _raid_reference_level_cursor(c)->int:
-    """Nivel mediano de los Pokémon que los entrenadores tienen actualmente en /equipo.
-
-    Evita que una cuenta muy alta desbalancee el raid para todo el grupo. Si aún no
-    hay equipos configurados, usa un nivel base bajo y seguro.
-    """
-    c.execute("""
-        SELECT p.level
-        FROM pokemon_team_tb t
-        JOIN pokemon_instances_tb p
-          ON p.owner_id=t.owner_id
-         AND p.pokemon_id IN (t.slot1,t.slot2,t.slot3,t.slot4)
-        WHERE p.level IS NOT NULL
-    """)
-    levels=sorted(int(r[0]) for r in c.fetchall() if r and r[0] is not None)
-    if not levels:return 10
-    n=len(levels)
-    if n%2:return max(1,min(MAX_LEVEL,int(levels[n//2])))
-    return max(1,min(MAX_LEVEL,round((levels[n//2-1]+levels[n//2])/2)))
-
-
-async def _spawn_raid(context,chat_id:int,thread_id:int|None,manual:bool=False,forced_legendary:bool|None=None)->bool:
-    conn=_get_connection(); row=None
-    try:
-        c=conn.cursor()
-        # Los intentos que nunca llegaron a Telegram no cuentan para el cooldown.
-        c.execute("UPDATE pokemon_raids_tb SET status='expired',finished_at=COALESCE(finished_at,NOW()) WHERE chat_id=%s AND thread_id=%s AND status IN ('active','capture') AND message_id IS NULL AND created_at<NOW()-INTERVAL '2 minutes'",(chat_id,int(thread_id or 0)))
-        c.execute("SELECT created_at FROM pokemon_raids_tb WHERE chat_id=%s AND thread_id=%s AND message_id IS NOT NULL ORDER BY raid_id DESC LIMIT 1",(chat_id,int(thread_id or 0))); last=c.fetchone()
-        if last and not manual and (datetime.now(timezone.utc)-last[0]).total_seconds()<47*3600:conn.commit(); return False
-        if _raid_active_cursor(c,chat_id,thread_id):conn.commit(); return False
-        legendary=(bool(forced_legendary) if forced_legendary is not None else random.random()<RAID_LEGENDARY_CHANCE)
-        reference_level=_raid_reference_level_cursor(c)
-        if legendary:
-            # Los legendarios quedan más arriba de nivel y tienen más PS que antes.
-            sp=random.choice(RAID_LEGENDARY_BOSSES); level=max(5,min(MAX_LEVEL,reference_level+random.randint(8,12))); maxhp=28_000+level*220
-            shiny=(random.randrange(RAID_LEGENDARY_SHINY_DENOMINATOR)==0)
-        else:
-            # Los jefes normales también suben de nivel y aguantan más.
-            sp=random.choice(RAID_BOSSES); level=max(3,min(MAX_LEVEL,reference_level+random.randint(4,7))); maxhp=12_000+level*110; shiny=(random.randrange(RAID_NORMAL_SHINY_DENOMINATOR)==0)
-        c.execute("""INSERT INTO pokemon_raids_tb(chat_id,thread_id,species_id,level,max_hp,hp,is_legendary,shiny)
-                     VALUES(%s,%s,%s,%s,%s,%s,%s,%s)
-                     RETURNING """+RAID_SELECT,(chat_id,int(thread_id or 0),sp,level,maxhp,maxhp,legendary,shiny)); row=c.fetchone()
-        boss_state=_make_npc_mon(sp,level); boss_state['max_hp']=int(maxhp); boss_state['hp']=int(maxhp)
-        boss_state['moves']=[str(m) for m in boss_state.get('moves',[]) if str(m) in MOVES][:4]
-        boss_state['pp']={m:int(MOVES[m][4]) for m in boss_state['moves'] if m in MOVES}
-        c.execute("UPDATE pokemon_raids_tb SET boss_state_json=%s WHERE raid_id=%s",(json.dumps(boss_state,ensure_ascii=False),int(row[0])))
-        conn.commit()
-    except Exception as e:conn.rollback(); print('[PK raid spawn]',type(e).__name__,e); return False
-    finally:_put_connection(conn)
-    try:
-        sprite_variant="shiny/" if bool(row[12]) else ""
-        sprite_url=f"https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/{sprite_variant}{int(row[3])}.png"
-        try:
-            msg=await context.bot.send_photo(chat_id,photo=sprite_url,caption=_raid_text(row),message_thread_id=thread_id or None,reply_markup=_raid_markup(row))
-        except Exception as sprite_error:
-            print('[PK raid sprite fallback]',type(sprite_error).__name__,sprite_error)
-            msg=await context.bot.send_message(chat_id,_raid_text(row),message_thread_id=thread_id or None,reply_markup=_raid_markup(row))
-        update_conn=_get_connection()
-        try:
-            cur=update_conn.cursor(); cur.execute("UPDATE pokemon_raids_tb SET message_id=%s WHERE raid_id=%s",(msg.message_id,int(row[0]))); update_conn.commit()
-        except Exception:
-            update_conn.rollback()
-            # El mensaje ya existe aunque el id no se haya guardado; no volver a crear otro raid activo.
-            raise
-        finally:
-            _put_connection(update_conn)
-        return True
-    except Exception as e:
-        print('[PK raid send]',type(e).__name__,e)
-        failed_conn=_get_connection()
-        try:
-            cur=failed_conn.cursor(); cur.execute("UPDATE pokemon_raids_tb SET status='expired',finished_at=COALESCE(finished_at,NOW()) WHERE raid_id=%s AND message_id IS NULL",(int(row[0]),)); failed_conn.commit()
-        except Exception:failed_conn.rollback()
-        finally:_put_connection(failed_conn)
-        return False
-
-
-async def pokemon_raid_job(context:ContextTypes.DEFAULT_TYPE):
-    for community in COMUNIDADES:
-        try:
-            chat_id=int(community.get('id_comunidad')); thread_id=_games_topic(chat_id)
-            if thread_id is not None:await _spawn_raid(context,chat_id,thread_id,False)
-        except Exception as e:print('[PK raid job]',type(e).__name__,e)
-
-
-async def raidpokemon_command(update:Update,context:ContextTypes.DEFAULT_TYPE):
-    if update.effective_chat.type=='private' or not _is_games_topic(update):return await update.effective_message.reply_text('💥 Las incursiones aparecen en Juegos y Casino.')
-    conn=_get_connection(); row=None; catcher_name=None
-    try:
-        c=conn.cursor(); row=_raid_active_cursor(c,update.effective_chat.id,getattr(update.effective_message,'message_thread_id',None))
-        if row and row[13] is not None:catcher_name=_display_name_cursor(c,int(row[13]))
-    finally:_put_connection(conn)
-    await update.effective_message.reply_text(_raid_text(row,catcher_name),reply_markup=_raid_markup(row)) if row else await update.effective_message.reply_text('💥 No hay una incursión activa. Aparece aproximadamente una cada 2 días.')
-
-
-async def raidahora_command(update:Update,context:ContextTypes.DEFAULT_TYPE):
-    try:
-        if not is_botmaster(update.effective_user.id):return await update.effective_message.reply_text('Solo BotMaster puede forzar una incursión.')
-    except Exception:return await update.effective_message.reply_text('Solo BotMaster puede forzar una incursión.')
-    if not _is_games_topic(update):return await update.effective_message.reply_text('Usa /raidahora en Juegos y Casino.')
-    forced=None
-    if context.args:
-        arg=str(context.args[0]).lower()
-        if arg in ('legendario','legendaria','legend'):forced=True
-        elif arg in ('normal','comun'):forced=False
-    ok=await _spawn_raid(context,update.effective_chat.id,getattr(update.effective_message,'message_thread_id',None),True,forced)
-    if not ok:await update.effective_message.reply_text('No pude iniciar la incursión.')
-
-
 async def pokemon_adventure_maintenance_job(context:ContextTypes.DEFAULT_TYPE):
-    rocket_ids=[]; raid_ids=[]; stale_battles=[]; expired_safari_battle_ids=[]
+    rocket_ids=[]; stale_battles=[]; expired_safari_battle_ids=[]
     conn=_get_connection()
     try:
         c=conn.cursor()
@@ -5224,18 +4885,11 @@ async def pokemon_adventure_maintenance_job(context:ContextTypes.DEFAULT_TYPE):
                 c.execute("UPDATE pokemon_tournament_matches_tb SET battle_id=NULL,status='pending' WHERE match_id=%s AND battle_id=%s AND status='active'",(int(r[8]),bid))
         c.execute("SELECT event_id FROM pokemon_rocket_events_tb WHERE status='active' AND expires_at<=NOW() FOR UPDATE"); rocket_ids=[int(r[0]) for r in c.fetchall()]
         if rocket_ids:c.execute("UPDATE pokemon_rocket_events_tb SET status='expired',finished_at=NOW() WHERE event_id=ANY(%s)",(rocket_ids,))
-        # Incursiones activas sin mensaje son intentos incompletos, no eventos reales.
-        c.execute("UPDATE pokemon_raids_tb SET status='expired',finished_at=COALESCE(finished_at,NOW()) WHERE status IN ('active','capture') AND message_id IS NULL AND created_at<NOW()-INTERVAL '2 minutes'")
-        c.execute("SELECT raid_id FROM pokemon_raids_tb WHERE status='active' AND expires_at<=NOW() FOR UPDATE"); active_raid_ids=[int(r[0]) for r in c.fetchall()]
-        if active_raid_ids:c.execute("UPDATE pokemon_raids_tb SET status='expired',finished_at=NOW() WHERE raid_id=ANY(%s)",(active_raid_ids,))
-        c.execute("SELECT raid_id FROM pokemon_raids_tb WHERE status='capture' AND expires_at<=NOW() FOR UPDATE"); capture_raid_ids=[int(r[0]) for r in c.fetchall()]
-        if capture_raid_ids:c.execute("UPDATE pokemon_raids_tb SET status='finished',capture_status='escaped',finished_at=NOW() WHERE raid_id=ANY(%s)",(capture_raid_ids,))
-        raid_ids=active_raid_ids+capture_raid_ids
         c.execute("DELETE FROM pokemon_fugitives_tb WHERE last_seen_at<NOW()-INTERVAL '7 days'")
         conn.commit()
     except Exception as e:
         conn.rollback(); print('[PK adventure maintenance]',type(e).__name__,e)
-        stale_battles=[]; rocket_ids=[]; raid_ids=[]
+        stale_battles=[]; rocket_ids=[]
     finally:_put_connection(conn)
     # Termina los paneles públicos/privados de batallas caducadas sin dejar botones colgados.
     for r in stale_battles:
@@ -5256,9 +4910,6 @@ async def pokemon_adventure_maintenance_job(context:ContextTypes.DEFAULT_TYPE):
         except Exception as e:print('[PK stale battle refresh]',type(e).__name__,e)
     for eid in rocket_ids:
         try:await _refresh_rocket_event_message(context,eid)
-        except Exception:pass
-    for rid in raid_ids:
-        try:await _refresh_raid_message(context,rid)
         except Exception:pass
     # Enseñanza de movimientos pendiente: el selector llega automáticamente por privado.
     await _notify_pending_move_learning(context)
@@ -6222,301 +5873,9 @@ async def _pokemon_extended_callback(update:Update,context:ContextTypes.DEFAULT_
         except Exception:await q.answer('Abre primero el privado de PiBot con /start.',show_alert=True)
         return True
 
-    # ---- Incursiones: combate por turnos con hasta 4 Pokémon ----
-    if action=='raidattack':
-        raid_id=int(p[2]); conn=_get_connection(); raid=None; state=None; old_message_id=None
-        try:
-            c=conn.cursor(); c.execute(f"SELECT {RAID_SELECT} FROM pokemon_raids_tb WHERE raid_id=%s FOR UPDATE",(raid_id,)); raid=c.fetchone()
-            if not raid or str(raid[7])!='active' or (raid[10] and raid[10]<=datetime.now(timezone.utc)):
-                conn.rollback(); return await q.answer('La incursión ya terminó o el jefe fue derrotado.',show_alert=True) or True
-            c.execute("SELECT battle_state_json,battle_status,battle_message_id FROM pokemon_raid_participants_tb WHERE raid_id=%s AND user_id=%s FOR UPDATE",(raid_id,uid)); part=c.fetchone()
-            if part and str(part[1])=='defeated':
-                conn.rollback(); return await q.answer('Tu equipo ya cayó en esta incursión. Puedes seguir apoyando desde el grupo.',show_alert=True) or True
-            if part and str(part[1])=='active':
-                try:state=json.loads(part[0] or '{}')
-                except Exception:state={}
-                if isinstance(state,dict) and state.get('mons') and str(state.get('status'))=='active':old_message_id=int(part[2]) if part[2] is not None else None
-                else:state=None
-            else:state=None
-            if state is None:
-                state=_raid_team_state_cursor(c,uid)
-                if not state:
-                    conn.rollback(); return await q.answer('Necesitas al menos un Pokémon en /equipo.',show_alert=True) or True
-                c.execute("""INSERT INTO pokemon_raid_participants_tb(raid_id,user_id,damage,attacks,last_attack_at,battle_state_json,battle_status)
-                             VALUES(%s,%s,0,0,NULL,%s,'active')
-                             ON CONFLICT(raid_id,user_id) DO UPDATE SET battle_state_json=EXCLUDED.battle_state_json,battle_status='active',battle_message_id=NULL""",
-                          (raid_id,uid,json.dumps(state,ensure_ascii=False)))
-                old_message_id=None
-            boss=_raid_boss_state_cursor(c,raid)
-            c.execute("UPDATE pokemon_raids_tb SET boss_state_json=%s WHERE raid_id=%s",(json.dumps(boss,ensure_ascii=False),raid_id))
-            conn.commit()
-        except Exception as e:
-            conn.rollback(); print('[PK raid start]',type(e).__name__,e); return await q.answer('No pude iniciar el combate de incursión.',show_alert=True) or True
-        finally:_put_connection(conn)
-        await q.answer('⚔️ Abriendo combate por turnos…')
-        text=_raid_battle_text(raid,state)
-        markup=_raid_battle_markup(raid_id,state)
-        msg=None
-        if old_message_id:
-            try:
-                await context.bot.edit_message_text(chat_id=uid,message_id=old_message_id,text=text,reply_markup=markup)
-                return True
-            except Exception:pass
-        try:
-            msg=await context.bot.send_message(chat_id=uid,text=text,reply_markup=markup)
-        except Exception:
-            try:await context.bot.send_message(int(raid[1]),'📩 Abre primero el privado de PiBot con /start y vuelve a tocar «Entrar al combate».',message_thread_id=(raid[2] or None))
-            except Exception:pass
-            return True
-        conn=_get_connection()
-        try:
-            c=conn.cursor(); c.execute("UPDATE pokemon_raid_participants_tb SET battle_message_id=%s WHERE raid_id=%s AND user_id=%s AND battle_status='active'",(int(msg.message_id),raid_id,uid)); conn.commit()
-        except Exception:conn.rollback()
-        finally:_put_connection(conn)
-        return True
-
-    if action=='raidmovemenu':
-        raid_id,round_no=int(p[2]),int(p[3]); conn=_get_connection(); state=None; raid=None
-        try:
-            c=conn.cursor(); c.execute(f"SELECT {RAID_SELECT} FROM pokemon_raids_tb WHERE raid_id=%s",(raid_id,)); raid=c.fetchone()
-            c.execute("SELECT battle_state_json,battle_status FROM pokemon_raid_participants_tb WHERE raid_id=%s AND user_id=%s",(raid_id,uid)); part=c.fetchone()
-            if not raid or str(raid[7])!='active' or not part or str(part[1])!='active':return await q.answer('Esta batalla ya terminó.',show_alert=True) or True
-            state=json.loads(part[0] or '{}')
-            if int(state.get('round',0))!=round_no:return await q.answer('Ese menú ya quedó atrás; usa el combate más reciente.',show_alert=True) or True
-        finally:_put_connection(conn)
-        active=int(state.get('active',0)); rows=[]
-        for i,mon in enumerate(state.get('mons',[])):
-            if i==active or int(mon.get('hp',0))<=0:continue
-            name=mon.get('nickname') or NAMES.get(int(mon.get('species',1)),'Pokémon')
-            rows.append([InlineKeyboardButton(f'🔄 {name} · Nv.{int(mon.get("level",1))} · {int(mon.get("hp",0))}/{int(mon.get("max_hp",1))} PS',callback_data=f'pk:raidmovepick:{raid_id}:{round_no}:{i}')])
-        rows.append([InlineKeyboardButton('⬅️ Volver',callback_data=f'pk:raidattack:{raid_id}')])
-        if not rows:return await q.answer('No tienes otro Pokémon disponible.',show_alert=True)
-        await q.answer()
-        try:await q.edit_message_text('🔄 Elige el Pokémon que entrará. El jefe atacará después del cambio:',reply_markup=InlineKeyboardMarkup(rows))
-        except Exception:pass
-        return True
-
-    if action in ('raidmove','raidmovepick'):
-        raid_id,round_no,arg=int(p[2]),int(p[3]),int(p[4]); conn=_get_connection()
-        raid=None; state=None; logs=[]; move_damage=0; total_damage=0; defeated=False; team_defeated=False
-        trainer_name=f'Entrenador {uid}'; boss_name='Pokémon'; used_move='cambió de Pokémon'; capture_catcher=None; legendary=False
-        try:
-            c=conn.cursor(); c.execute(f"SELECT {RAID_SELECT} FROM pokemon_raids_tb WHERE raid_id=%s FOR UPDATE",(raid_id,)); raid=c.fetchone()
-            if not raid or str(raid[7])!='active' or (raid[10] and raid[10]<=datetime.now(timezone.utc)):
-                conn.rollback(); return await q.answer('La incursión ya terminó.',show_alert=True) or True
-            c.execute("SELECT damage,attacks,battle_state_json,battle_status FROM pokemon_raid_participants_tb WHERE raid_id=%s AND user_id=%s FOR UPDATE",(raid_id,uid)); part=c.fetchone()
-            if not part or str(part[3])!='active':
-                conn.rollback(); return await q.answer('No tienes un combate activo en esta incursión.',show_alert=True) or True
-            try:state=json.loads(part[2] or '{}')
-            except Exception:state={}
-            if not isinstance(state,dict) or str(state.get('status'))!='active' or int(state.get('round',0))!=round_no:
-                conn.rollback(); return await q.answer('Ese turno ya se resolvió. Usa los botones del combate más reciente.',show_alert=True) or True
-            mons=state.get('mons') or []; active_idx=int(state.get('active',0))
-            if not mons or not 0<=active_idx<len(mons) or int(mons[active_idx].get('hp',0))<=0:
-                conn.rollback(); return await q.answer('No encontré tu Pokémon activo.',show_alert=True) or True
-            mon=mons[active_idx]; boss=_raid_boss_state_cursor(c,raid); boss_name=NAMES.get(int(raid[3]),'Pokémon'); legendary=bool(raid[11])
-            trainer_name=_display_name_cursor(c,uid)
-            if action=='raidmove':
-                move_idx=arg; moves=mon.get('moves',[])
-                if move_idx<0 or move_idx>=len(moves):conn.rollback(); return await q.answer('Movimiento inválido.',show_alert=True) or True
-                code=str(moves[move_idx])
-                if code not in MOVES:conn.rollback(); return await q.answer('Movimiento no disponible.',show_alert=True) or True
-                locked=mon.get('choice_lock') if mon.get('held_item') in ('choice_band','choice_specs','choice_scarf') else None
-                if locked and code!=locked:conn.rollback(); return await q.answer(f"{_item_name(mon.get('held_item'))} te obliga a usar {MOVES.get(locked,(locked,))[0]}.",show_alert=True) or True
-                if int(mon.get('pp',{}).get(code,0))<=0:conn.rollback(); return await q.answer('Ese movimiento ya no tiene PP.',show_alert=True) or True
-                mon.setdefault('pp',{})[code]=int(mon['pp'].get(code,0))-1; used_move=MOVES[code][0]
-                # El combate normal calcula el daño. Se escala únicamente el daño recibido por el jefe,
-                # ya que sus PS son compartidos y mucho mayores que los de un Pokémon normal.
-                shared_hp=max(0,int(raid[6])); virtual_max=max(1,math.ceil(int(raid[5])/RAID_BOSS_DAMAGE_MULTIPLIER))
-                boss['hp']=max(1,math.ceil(max(1,shared_hp)/RAID_BOSS_DAMAGE_MULTIPLIER)); boss['max_hp']=virtual_max
-                virtual_before=int(boss['hp']); move_logs=_do_move(mon,boss,code)
-                raw_damage=max(0,virtual_before-int(boss.get('hp',virtual_before)))
-                move_damage=min(shared_hp,raw_damage*RAID_BOSS_DAMAGE_MULTIPLIER)
-                boss['hp']=max(0,shared_hp-move_damage); boss['max_hp']=int(raid[5])
-                # Corrige el registro de daño para que la cifra mostrada coincida con los PS compartidos.
-                if move_logs and raw_damage:
-                    move_logs[0]=move_logs[0].replace(f'-{raw_damage} HP',f'-{move_damage:,} HP',1)
-                logs.extend(move_logs); state['damage']=int(state.get('damage',0))+move_damage
-                c.execute("UPDATE pokemon_instances_tb SET friendship=LEAST(255,friendship+1) WHERE owner_id=%s AND pokemon_id=%s",(uid,int(mon.get('pid',0))))
-            else:
-                switch_idx=arg
-                if switch_idx<0 or switch_idx>=len(mons) or switch_idx==active_idx or int(mons[switch_idx].get('hp',0))<=0:
-                    conn.rollback(); return await q.answer('No puedes cambiar a ese Pokémon.',show_alert=True) or True
-                mon['choice_lock']=None; state['active']=switch_idx; mon=mons[switch_idx]
-                logs.append(f'🔄 Entra {_battle_title_mon(mon)}.'); used_move='cambió de Pokémon'
-
-            # Si el golpe propio debilitó al Pokémon por Vidaesfera, permite seguir con el siguiente.
-            if int(mon.get('hp',0))<=0:
-                nxt=_next_alive({'mons':mons})
-                if nxt is None:team_defeated=True; state['status']='defeated'
-                else:
-                    state['active']=nxt; mon=mons[nxt]; logs.append(f'➡️ Entra {_battle_title_mon(mon)}.')
-
-            # Un movimiento del jefe responde a cada turno válido, incluso si el entrenador cambió.
-            defeated=int(boss.get('hp',0))<=0
-            if not defeated and not team_defeated:
-                boss['hp']=max(0,int(raid[6])-move_damage); boss['max_hp']=int(raid[5])
-                usable=[m for m in boss.get('moves',[]) if m in MOVES and int(boss.get('pp',{}).get(m,0))>0]
-                if not usable:
-                    for bm in boss.get('moves',[]):
-                        if bm in MOVES:boss.setdefault('pp',{})[bm]=int(MOVES[bm][4])
-                    usable=[m for m in boss.get('moves',[]) if m in MOVES and int(boss.get('pp',{}).get(m,0))>0]
-                if usable:
-                    damaging=[m for m in usable if MOVES[m][5] in ('damage','drain','fixed','fixed40')]
-                    boss_code=random.choice(damaging if damaging and random.random()<0.82 else usable)
-                    boss['pp'][boss_code]=int(boss['pp'].get(boss_code,0))-1
-                    logs.extend(_do_move(boss,mon,boss_code))
-                # Efectos persistentes de estado al final del turno.
-                if boss.get('status')=='poison' and int(boss.get('hp',0))>0:
-                    poison_dmg=max(1,int(raid[5])//100); boss['hp']=max(0,int(boss.get('hp',0))-poison_dmg)
-                    logs.append(f'☠️ {boss_name} perdió {poison_dmg:,} PS por veneno.')
-                if mon.get('status')=='poison' and int(mon.get('hp',0))>0:
-                    poison_dmg=max(1,int(mon.get('max_hp',1))//8); mon['hp']=max(0,int(mon.get('hp',0))-poison_dmg)
-                    logs.append(f'☠️ {_battle_title_mon(mon)} perdió {poison_dmg} PS por veneno.')
-                # Cambia automáticamente cuando cae el Pokémon activo.
-                if int(mon.get('hp',0))<=0:
-                    mon['choice_lock']=None; nxt=_next_alive({'mons':mons})
-                    if nxt is None:team_defeated=True; state['status']='defeated'; logs.append('💫 Todo tu equipo quedó debilitado.')
-                    else:state['active']=nxt; mon=mons[nxt]; logs.append(f'➡️ Entra {_battle_title_mon(mon)}.')
-                defeated=int(boss.get('hp',0))<=0
-            # Conserva el efecto de Restos del motor de batalla normal al final del turno.
-            _raid_round_state={'players':{'trainer':{'mons':mons,'active':int(state.get('active',0))},'boss':{'mons':[boss],'active':0}}}
-            _apply_held_end_round(_raid_round_state,logs)
-            # Repone PP si se agotaron los movimientos del Pokémon que queda activo.
-            active=mons[int(state.get('active',0))] if mons else None
-            if active and _raid_restore_pp_if_empty(active):logs.append(f'🔋 { _battle_title_mon(active) } recuperó PP al quedarse sin movimientos.')
-            state['round']=int(state.get('round',1))+1
-            state['status']='boss_defeated' if defeated else ('defeated' if team_defeated else 'active')
-            total_damage=int(part[0])+int(move_damage); attacks_now=int(part[1])+1
-            persisted_status='completed' if defeated else ('defeated' if team_defeated else 'active')
-            c.execute("""INSERT INTO pokemon_raid_participants_tb(raid_id,user_id,damage,attacks,last_attack_at,battle_state_json,battle_status,battle_message_id)
-                         VALUES(%s,%s,%s,1,NOW(),%s,%s,%s)
-                         ON CONFLICT(raid_id,user_id) DO UPDATE SET
-                           damage=pokemon_raid_participants_tb.damage+EXCLUDED.damage,
-                           attacks=pokemon_raid_participants_tb.attacks+1,last_attack_at=NOW(),
-                           battle_state_json=EXCLUDED.battle_state_json,battle_status=EXCLUDED.battle_status,
-                           battle_message_id=COALESCE(EXCLUDED.battle_message_id,pokemon_raid_participants_tb.battle_message_id)
-                         RETURNING damage,attacks""",
-                      (raid_id,uid,move_damage,json.dumps(state,ensure_ascii=False),persisted_status,int(q.message.message_id)))
-            pr=c.fetchone() or (total_damage,attacks_now); total_damage=int(pr[0]); attacks_now=int(pr[1])
-            if defeated:
-                c.execute("UPDATE pokemon_raids_tb SET hp=0,status='capture',catcher_id=NULL,capture_attempts=0,capture_status='pending',expires_at=NOW()+(%s * INTERVAL '1 second'),finished_at=NULL WHERE raid_id=%s",(RAID_LEGENDARY_CAPTURE_SECONDS,raid_id))
-                c.execute("SELECT user_id,damage FROM pokemon_raid_participants_tb WHERE raid_id=%s AND damage>0 ORDER BY damage DESC",(raid_id,)); parts=c.fetchall()
-                top=int(parts[0][0]) if parts else None; capture_catcher=_raid_weighted_catcher(parts)
-                for puid,_dmg in parts:
-                    puid=int(puid); c.execute("UPDATE usuarios_tb SET saldo=saldo+2500 WHERE id_user=%s",(puid,)); grant_item_with_cursor(c,puid,'rare_candy',1)
-                    if random.random()<0.10:grant_item_with_cursor(c,puid,'safari_ticket',1)
-                if top is not None:grant_item_with_cursor(c,top,'object_box',1)
-                c.execute("UPDATE pokemon_raids_tb SET catcher_id=%s WHERE raid_id=%s",(capture_catcher,raid_id))
-                c.execute("UPDATE pokemon_raid_participants_tb SET battle_status='completed' WHERE raid_id=%s AND battle_status='active'",(raid_id,))
-                state['status']='boss_defeated'
-                c.execute("UPDATE pokemon_raid_participants_tb SET battle_state_json=%s,battle_status='completed' WHERE raid_id=%s AND user_id=%s",(json.dumps(state,ensure_ascii=False),raid_id,uid))
-            else:
-                c.execute("UPDATE pokemon_raids_tb SET hp=%s,boss_state_json=%s WHERE raid_id=%s",(max(0,int(boss.get('hp',raid[6]))),json.dumps(boss,ensure_ascii=False),raid_id))
-            conn.commit()
-        except Exception as e:
-            conn.rollback(); print('[PK raid turn]',type(e).__name__,e); return await q.answer('No pude resolver ese turno.',show_alert=True) or True
-        finally:_put_connection(conn)
-
-        await q.answer('Turno resuelto ⚔️')
-        await _refresh_raid_message(context,raid_id)
-        conn2=_get_connection(); fresh_raid=None
-        try:
-            c2=conn2.cursor(); c2.execute(f"SELECT {RAID_SELECT} FROM pokemon_raids_tb WHERE raid_id=%s",(raid_id,)); fresh_raid=c2.fetchone()
-        finally:_put_connection(conn2)
-        if fresh_raid:
-            note='\n'.join(logs[-8:])
-            out_text=_raid_battle_text(fresh_raid,state,note)
-            out_markup=_raid_battle_markup(raid_id,state)
-            try:await q.edit_message_text(out_text,reply_markup=out_markup)
-            except Exception:pass
-            if defeated:
-                cname=f'Entrenador {capture_catcher}' if capture_catcher is not None else 'Un entrenador'
-                if capture_catcher is not None:
-                    conn3=_get_connection()
-                    try:c3=conn3.cursor(); cname=_display_name_cursor(c3,capture_catcher)
-                    finally:_put_connection(conn3)
-                title='🌟 ¡INCURSIÓN LEGENDARIA COMPLETADA!' if legendary else '🏆 ¡INCURSIÓN COMPLETADA!'
-                announce=(f'{title}\n\nTodos los participantes que hicieron daño: +2,500 PiPesos +1 Caramelo Raro.\n'
-                          f'🥇 Mayor daño: Caja de Objetos Pokémon.\n\n🎯 {cname} fue elegido para intentar capturar a {boss_name}.\n'
-                          f'🎲 Tiene {RAID_LEGENDARY_CAPTURE_ATTEMPTS} tiros. Solo un 6 lo captura.')
-                try:await context.bot.send_message(int(fresh_raid[1]),announce,message_thread_id=(fresh_raid[2] or None))
-                except Exception:pass
-                if capture_catcher is not None:
-                    try:await context.bot.send_message(int(capture_catcher),f'🌟 Te tocó la oportunidad de capturar a {boss_name} de la incursión.\nTienes {RAID_LEGENDARY_CAPTURE_ATTEMPTS} tiros. Usa el botón de la incursión en Juegos y Casino.')
-                    except Exception:pass
-            return True
-        return True
-    if action=='raidcatch':
-        raid_id=int(p[2]); conn=_get_connection(); raid=None
-        try:
-            c=conn.cursor(); c.execute(f"SELECT {RAID_SELECT} FROM pokemon_raids_tb WHERE raid_id=%s FOR UPDATE",(raid_id,)); raid=c.fetchone()
-            if not raid or str(raid[7])!='capture':conn.rollback(); return await q.answer('Esta captura de incursión ya terminó.',show_alert=True) or True
-            if int(raid[13] or 0)!=uid:conn.rollback(); return await q.answer('Solo el entrenador elegido puede hacer estos tiros.',show_alert=True) or True
-            if raid[10] and raid[10]<=datetime.now(timezone.utc):
-                c.execute("UPDATE pokemon_raids_tb SET status='finished',capture_status='escaped',finished_at=NOW() WHERE raid_id=%s",(raid_id,)); conn.commit(); await _refresh_raid_message(context,raid_id); return await q.answer('Se acabó el tiempo de captura.',show_alert=True) or True
-            if int(raid[14])>=RAID_LEGENDARY_CAPTURE_ATTEMPTS:conn.rollback(); return await q.answer('Ya usaste tus 3 tiros.',show_alert=True) or True
-            if str(raid[15])=='rolling':conn.rollback(); return await q.answer('Ya hay un dado en movimiento.',show_alert=True) or True
-            c.execute("UPDATE pokemon_raids_tb SET capture_status='rolling' WHERE raid_id=%s",(raid_id,)); conn.commit()
-        except Exception as e:conn.rollback(); print('[PK raid catch prep]',type(e).__name__,e); return await q.answer('No pude preparar el tiro.',show_alert=True) or True
-        finally:_put_connection(conn)
-        await q.answer('🎲 ¡Lanzando!',show_alert=False)
-        try:
-            dice=await context.bot.send_dice(chat_id=int(raid[1]),message_thread_id=(raid[2] or None))
-            await asyncio.sleep(WILD_DICE_ANIMATION_SECONDS)
-            value=int(dice.dice.value)
-        except Exception as e:
-            conn=_get_connection()
-            try:c=conn.cursor(); c.execute("UPDATE pokemon_raids_tb SET capture_status='pending' WHERE raid_id=%s AND status='capture'",(raid_id,)); conn.commit()
-            except Exception:conn.rollback()
-            finally:_put_connection(conn)
-            return True
-        caught=False; escaped=False; attempts=0; data=None
-        conn=_get_connection()
-        try:
-            c=conn.cursor(); c.execute(f"SELECT {RAID_SELECT} FROM pokemon_raids_tb WHERE raid_id=%s FOR UPDATE",(raid_id,)); cur=c.fetchone()
-            if not cur or str(cur[7])!='capture' or int(cur[13] or 0)!=uid:conn.rollback(); return True
-            attempts=int(cur[14])+1; caught=(value==RAID_LEGENDARY_DICE_SUCCESS)
-            if caught:
-                data=grant_pokemon_with_cursor(c,uid,int(cur[3]),f"{'raid_legendary' if bool(cur[11]) else 'raid_normal'}:{raid_id}",level_override=int(cur[4]),shiny_override=bool(cur[12]))
-                c.execute("UPDATE pokemon_raids_tb SET status='finished',capture_attempts=%s,capture_status='caught',finished_at=NOW() WHERE raid_id=%s",(attempts,raid_id))
-            elif attempts>=RAID_LEGENDARY_CAPTURE_ATTEMPTS:
-                escaped=True; c.execute("UPDATE pokemon_raids_tb SET status='finished',capture_attempts=%s,capture_status='escaped',finished_at=NOW() WHERE raid_id=%s",(attempts,raid_id))
-            else:
-                c.execute("UPDATE pokemon_raids_tb SET capture_attempts=%s,capture_status='pending' WHERE raid_id=%s",(attempts,raid_id))
-            conn.commit()
-        except Exception as e:conn.rollback(); print('[PK raid catch result]',type(e).__name__,e); return True
-        finally:_put_connection(conn)
-        await _refresh_raid_message(context,raid_id)
-        if caught and data:
-            text=(f"🎉 ¡CAPTURA DE INCURSIÓN!\n\n🎲 {value}/6\n"
-                  f"{'✨ SHINY · ' if data.get('shiny') else ''}#{int(data['species_id']):03d} {data['name']} {_sex_symbol(data.get('sex'))} · Nv.{int(data['level'])}\n"
-                  f"🧬 IV {int(data.get('iv_percent',0))}% · {data.get('iv_grade','')}\n🎮 Ejemplar #{int(data['pokemon_id'])}")
-            try:await context.bot.send_message(int(raid[1]),text,message_thread_id=(raid[2] or None))
-            except Exception:pass
-            try:await context.bot.send_message(uid,text)
-            except Exception:pass
-        elif escaped:
-            try:await context.bot.send_message(int(raid[1]),f"💨 {NAMES[int(raid[3])]} escapó después de los 3 tiros.",message_thread_id=(raid[2] or None))
-            except Exception:pass
-        else:
-            try:await context.bot.send_message(int(raid[1]),f"💨 {NAMES[int(raid[3])]} salió de la Poké Ball.\n🎲 {attempts}/{RAID_LEGENDARY_CAPTURE_ATTEMPTS} tiros usados.",message_thread_id=(raid[2] or None))
-            except Exception:pass
-        return True
-    if action=='egghatch':
-        egg_id=int(p[2]); conn=_get_connection(); row=None
-        try:
-            c=conn.cursor(); c.execute("SELECT owner_id,status,progress FROM pokemon_eggs_tb WHERE egg_id=%s FOR UPDATE",(egg_id,)); row=c.fetchone(); conn.rollback()
-        finally:_put_connection(conn)
-        if not row or int(row[0])!=uid:return await q.answer('Ese huevo no es tuyo.',show_alert=True) or True
-        if str(row[1])!='hatching' or int(row[2])<EGG_PROGRESS_MAX:return await q.answer('Ese huevo todavía no está listo.',show_alert=True) or True
-        await q.answer('🥚 ¡Empieza la eclosión!',show_alert=False)
-        try:
-            if getattr(q.message,'photo',None) or getattr(q.message,'animation',None):await q.edit_message_caption(caption='🥚 El huevo está temblando... ✨',reply_markup=None)
-            else:await q.edit_message_text('🥚 El huevo está temblando... ✨',reply_markup=None)
-        except Exception:pass
-        name=(q.from_user.full_name or q.from_user.first_name or q.from_user.username or f'Entrenador {uid}').strip()
-        await _hatch_egg(context,egg_id,q.message.chat_id,getattr(q.message,'message_thread_id',None),name)
+    # Las incursiones ya no están disponibles; responde a los botones antiguos sin ejecutar lógica retirada.
+    if action.startswith('raid'):
+        await q.answer('Las incursiones Pokémon están desactivadas.', show_alert=True)
         return True
     if action in ('eventhome','eventshop','eventrewards','eventinfo','eventegg'):
         owner=int(p[2]) if len(p)>2 and str(p[2]).isdigit() else uid
