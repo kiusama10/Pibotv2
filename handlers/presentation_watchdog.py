@@ -339,7 +339,7 @@ async def presentaciones_command(update: Update, context: ContextTypes.DEFAULT_T
         text = f'🟢 Presentaciones por TEXTO activadas. Se aceptan mensajes de al menos {MIN_TEXT_WORDS} palabras. Tienen {TIMEOUT_MINUTES} minutos.'
     elif arg in ('off', 'desactivar', 'apagar'):
         _set_presentations_enabled(chat_id, False)
-        text = '🔴 Presentaciones DESACTIVADAS. No se pedirán presentaciones ni se retirará a nadie por este sistema. DANTE sigue independiente.'
+        text = '🔴 Presentaciones DESACTIVADAS. No se pedirán presentaciones ni se retirará a nadie por este sistema.'
     else:
         enabled = _presentation_enabled(chat_id)
         mode = _presentation_mode(chat_id)
@@ -352,7 +352,7 @@ async def silent_new_member_watch(update: Update, context: ContextTypes.DEFAULT_
     msg = update.effective_message
     if not msg or update.effective_chat.id != MAIN_CHAT_ID:
         return
-    # DANTE remains independent; presentation control may be switched off.
+    # Presentation control can be switched off without affecting other bot features.
     if not _presentation_enabled(MAIN_CHAT_ID):
         return
     for member in (msg.new_chat_members or []):
