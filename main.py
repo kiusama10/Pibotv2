@@ -5,7 +5,7 @@ Entry point for the PiBot Telegram bot. Initializes the bot, registers all
 handler groups, and starts the polling loop.
 
 This module handles:
-- Bot initialization through aiogram
+- Bot initialization through python-telegram-bot
 - Handler registration and priority grouping
 - Punishment system (castigados.json management)
 - Community blocking/filtering
@@ -552,6 +552,18 @@ def main() -> None:
     restart_all_combats()
     
     app = Application.builder().bot(SeasonalExtBot(token=BOT_TOKEN)).post_init(recuperar_apuestas_al_iniciar).build()
+    if app.job_queue:
+        # Free instances can briefly delay the event loop; tolerate short delays
+        # without replaying a backlog or allowing overlapping copies of a job.
+        _scheduler_config = dict(app.job_queue.scheduler_configuration)
+        _job_defaults = dict(_scheduler_config.get("job_defaults") or {})
+        _job_defaults.update({
+            "misfire_grace_time": 30,
+            "coalesce": True,
+            "max_instances": 1,
+        })
+        _scheduler_config["job_defaults"] = _job_defaults
+        app.job_queue.scheduler.configure(**_scheduler_config)
     app.add_error_handler(error_handler)
     app.add_handler(MessageHandler(filters.ALL, root_identity_bootstrap), group=-10)
     # Lightweight seasonal event check. DB idempotency prevents duplicate Christmas grants.
