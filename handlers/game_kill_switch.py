@@ -70,6 +70,7 @@ async def matar_juegos(update: Update, context: ContextTypes.DEFAULT_TYPE):
     counts = {
         "apuestas_dados": 0,
         "combates": 0,
+        "desafios_pendientes": 0,
         "dardos_boliche_aliados": 0,
         "triple": 0,
         "blackjack": 0,
@@ -158,13 +159,14 @@ async def matar_juegos(update: Update, context: ContextTypes.DEFAULT_TYPE):
         c.execute(
             f"""UPDATE triple_dice_ui_tb
                 SET status='cancelled',resolved_at=NOW()
-                WHERE status='open' AND {where}""",
+                WHERE status='open' AND {where}
+                RETURNING chat_id,thread_id""",
             params,
         )
-        if c.rowcount:
-            counts["triple"] += c.rowcount
-            # These sessions carry no reserved balance, but still belong to a game topic.
-            affected_locations.update(locations)
+        ui_sessions = c.fetchall()
+        if ui_sessions:
+            counts["triple"] += len(ui_sessions)
+            affected_locations.update((chat_id, thread_id) for chat_id, thread_id in ui_sessions)
 
         # Blackjack: every row in blackjack_players_tb represents a reserved entry.
         c.execute(
@@ -276,8 +278,11 @@ async def matar_juegos(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     # Clear in-memory games only after the database transaction succeeds.
     from handlers.theme_juegosYcasino import active_bets, _bet_key
-    for key in list(active_bets):
+    for key, bet in list(active_bets.items()):
         if key in locations:
+            affected_locations.add(key)
+            if bet.get("rival_id") is None:
+                counts["apuestas_dados"] += 1
             active_bets.pop(key, None)
 
     from handlers.battles import pending_challenges
@@ -287,6 +292,8 @@ async def matar_juegos(update: Update, context: ContextTypes.DEFAULT_TYPE):
             challenge.get("message_thread_id"),
         )
         if location in locations:
+            affected_locations.add(location)
+            counts["desafios_pendientes"] += 1
             pending_challenges.pop(owner_id, None)
 
     for key, game in emoji_snapshots:
@@ -298,6 +305,7 @@ async def matar_juegos(update: Update, context: ContextTypes.DEFAULT_TYPE):
     details = [
         f"🎲 Apuestas de dados: {counts['apuestas_dados']}",
         f"⚔️ Combates: {counts['combates']}",
+        f"📨 Desafíos pendientes: {counts['desafios_pendientes']}",
         f"🎯 Dardos/Boliche/Aliados: {counts['dardos_boliche_aliados']}",
         f"🎲 Triple: {counts['triple']}",
         f"🃏 Blackjack: {counts['blackjack']}",
@@ -312,7 +320,7 @@ async def matar_juegos(update: Update, context: ContextTypes.DEFAULT_TYPE):
         + "\n".join(details)
     )
 
-    for chat_id, thread_id in sorted(affected_locations):
+    for chat_id, thread_id in sorted(affected_locations, key=lambda item: (item[0], item[1] or 0)):
         if (chat_id, thread_id) == (
             update.effective_chat.id,
             getattr(msg, "message_thread_id", None),
