@@ -107,7 +107,7 @@ async def send_local_media(
 
     cache_key = _asset_cache_key(path, media_type)
     async with _lock_for(cache_key):
-        file_id = get_telegram_media_file_id(cache_key, media_type)
+        file_id = _get_cached_file_id(cache_key, media_type)
         if file_id:
             try:
                 if media_type == "photo":
@@ -116,7 +116,7 @@ async def send_local_media(
             except BadRequest as exc:
                 if not _is_invalid_cached_file_id(exc):
                     raise
-                delete_telegram_media_file_id(cache_key)
+                _forget_file_id(cache_key, media_type)
                 print("[MEDIA CACHE] Telegram rechazó un file_id; se volverá a subir el recurso.")
 
         with open(path, "rb") as source:
@@ -145,7 +145,7 @@ async def edit_message_with_local_media(
 
     cache_key = _asset_cache_key(path, media_type)
     async with _lock_for(cache_key):
-        file_id = get_telegram_media_file_id(cache_key, media_type)
+        file_id = _get_cached_file_id(cache_key, media_type)
 
         async def _edit(media):
             input_media = (
@@ -169,5 +169,5 @@ async def edit_message_with_local_media(
 
         uploaded_file_id = _message_file_id(edited, media_type)
         if uploaded_file_id:
-            save_telegram_media_file_id(cache_key, media_type, uploaded_file_id)
+            _remember_file_id(cache_key, media_type, uploaded_file_id)
         return edited
