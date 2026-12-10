@@ -4,6 +4,7 @@ from telegram.ext import ContextTypes
 from src.database.database import get_campo_usuario, get_campo_item, comprar_item_atomico, get_catalog_items, get_item_gifs
 from src.config import BOT_USERNAME
 from telegram.error import TelegramError
+from src.utils.telegram_media_cache import send_local_media, edit_message_with_local_media
 
 # ==============================
 #   TIENDA (Pantalla inicial)
@@ -37,8 +38,8 @@ async def tienda(update: Update, context: ContextTypes.DEFAULT_TYPE, from_menu=F
 
     # --- SI VIENE DESDE UN BOTÓN ---
     if from_menu:
-        sent = await update.callback_query.message.edit_media(
-            media=InputMediaPhoto(open(RUTA_CATALOGO, "rb"))
+        sent = await edit_message_with_local_media(
+            update.callback_query.message, RUTA_CATALOGO, "photo"
         )
         await update.callback_query.message.edit_caption(
             caption="🛍️ **Catálogo de productos**",
@@ -48,8 +49,8 @@ async def tienda(update: Update, context: ContextTypes.DEFAULT_TYPE, from_menu=F
         return
 
     # --- SI VIENE DESDE /TIENDA ---
-    await update.message.reply_photo(
-        photo=open(RUTA_CATALOGO, "rb"),
+    await send_local_media(
+        context.bot, update.effective_chat.id, RUTA_CATALOGO, "photo",
         caption="🛍️ **Catálogo de productos**",
         parse_mode="Markdown",
         reply_markup=botonera_catalogo()
@@ -149,11 +150,8 @@ async def volver_catalogo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     RUTA_CATALOGO = os.path.join(BASE_DIR, "img_items", "catalogo.png")
 
-    # Cambiar imagen
-    with open(RUTA_CATALOGO, "rb") as img:
-        await query.edit_message_media(
-            media=InputMediaPhoto(img)
-        )
+    # Cambiar imagen mediante el file_id persistido cuando ya se haya subido.
+    await edit_message_with_local_media(query.message, RUTA_CATALOGO, "photo")
 
     # Cambiar caption
     await query.edit_message_caption(
@@ -251,10 +249,7 @@ async def mostrar_item(id_item, descripcion, update: Update, context: ContextTyp
     botonera = InlineKeyboardMarkup(filas)
 
     # Imagen
-    with open(ruta_absoluta_imagen, "rb") as img:
-        await query.edit_message_media(
-            media=InputMediaPhoto(img)
-        )
+    await edit_message_with_local_media(query.message, ruta_absoluta_imagen, "photo")
 
     # Texto + Botones
     await query.edit_message_caption(
